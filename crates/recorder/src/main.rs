@@ -569,8 +569,10 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
                                     response: Some(message.clone()),
                                     latency_ms: time::now_ms().saturating_sub(pending.at_ms),
                                 };
-                                // try_send, never send: blocking here would make recording
-                                // slow the action, which the product promises it never does.
+                                // try_send, never send. Blocking here would make the writer's
+                                // pace the agent's pace, so a slow disk would become a slow
+                                // agent. Dropping and counting is the honest trade, and the
+                                // count is printed at the end of the run.
                                 if let Err(TrySendError::Full(_)) = upstream_tx.try_send(event) {
                                     let n = reader_behind.fetch_add(1, Ordering::Relaxed) + 1;
                                     if overflow == Overflow::Stop {
@@ -661,8 +663,9 @@ fn init(
              1. What happens when your rules cannot be evaluated at all?\n\
              \x20  --fail-mode open     the action goes ahead and the receipt says the rules\n\
              \x20                       were not evaluated. Nothing is ever blocked.\n\
-             \x20  --fail-mode closed   the action is refused and the receipt says why. Only a\n\
-             \x20                       shape that stands in the path can do this.\n\
+             \x20  --fail-mode closed   the action is refused and the receipt says why. This\n\
+             \x20                       needs a shape that can refuse a call, which a tap\n\
+             \x20                       cannot, so `init` does not offer it yet.\n\
              \n\
              2. What happens when the spool fills up?\n\
              \x20  --when-full keep-oldest  new receipts are lost and the history is kept.\n\
@@ -677,7 +680,18 @@ fn init(
 
     let fail_mode = match fail_mode.as_str() {
         "open" => "fail_open",
-        "closed" => "fail_closed",
+        // init only ever writes the tap shape, and a tap cannot refuse an action, so the
+        // pair is refused here rather than written into a file that will not load.
+        "closed" => {
+            return Err(
+                "init sets up the tap shape, and `--fail-mode closed` means the action is \
+                 refused when your rules cannot be evaluated. A tap can never refuse an \
+                 action, so that pair would promise a stop it cannot make. Use `--fail-mode \
+                 open` here. Closing the gate needs the sidecar or gateway shape, which is \
+                 not built yet."
+                    .into(),
+            )
+        }
         other => return Err(format!("--fail-mode is open or closed, not `{other}`")),
     };
     let overflow = match when_full.as_str() {

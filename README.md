@@ -144,11 +144,14 @@ under an earlier epoch stay checkable, because the trust root keeps it.
 
 ## Where it sits
 
-The default shape is a **tap**. It starts your tool server and forwards every byte in both
-directions untouched, and it has no way to refuse an action: there is no code path in it
-that can answer the agent itself or hold a call back. It does add a little time, because
-the bytes pass through it, and that is measured rather than claimed: 1.25 ms at the 99th
-percentile of added round trip at 1,000 calls a minute, in [docs/load.md](docs/load.md).
+The default shape is a **tap**. It starts your tool server and forwards every message in
+both directions, in both cases unchanged, and it has no way to refuse an action: there is
+no code path in it that can answer the agent itself or hold a call back. It relays line by
+line, so what is preserved is each message, not the exact bytes of the stream.
+
+It does add a little time, because the traffic passes through it, and that is measured
+rather than claimed: 1.25 ms at the 99th percentile of added round trip at 1,000 calls a
+minute, in [docs/load.md](docs/load.md).
 Signing happens off the hot path, so a slow disk does not become a slow agent.
 
 Being honest about the failure case, because it is the one that matters: if the recorder is

@@ -284,9 +284,22 @@ impl Config {
         }
         if self.policy.mode == PolicyMode::Enforced && self.recorder.shape == Shape::Tap {
             return Err(
-                "policy.mode is enforced and recorder.shape is tap. A tap copies traffic and \
-                 never stands in its path, so it cannot refuse an action. Enforcement needs \
-                 the sidecar or gateway shape."
+                "policy.mode is enforced and recorder.shape is tap. A tap forwards traffic and \
+                 can never refuse an action. Enforcement needs the sidecar or gateway shape."
+                    .into(),
+            );
+        }
+        // The same reason, for the other half of the same promise. fail_closed means an
+        // action is refused when the rules cannot be evaluated, and a tap cannot refuse
+        // anything, so this pair would record a stop that never happened.
+        if self.recorder.fail_mode == Some(FailMode::FailClosed)
+            && self.recorder.shape == Shape::Tap
+        {
+            return Err(
+                "fail_mode is fail_closed and recorder.shape is tap. fail_closed means the \
+                 action is refused when your rules cannot be evaluated, and a tap can never \
+                 refuse an action, so the receipt would say an action was stopped that in fact \
+                 went ahead. Use fail_open with a tap, or the sidecar or gateway shape."
                     .into(),
             );
         }
@@ -385,6 +398,14 @@ overflow = "stop"
         let text = format!("{MINIMAL}[policy]\nmode = \"enforced\"\n");
         let err = Config::parse(&text).unwrap_err();
         assert!(err.contains("implicit allow"), "{err}");
+    }
+
+    #[test]
+    fn a_tap_that_claims_it_closes_is_refused() {
+        // A tap cannot refuse an action, so it must not be configurable to say it did.
+        let text = MINIMAL.replace("fail_mode = \"fail_open\"", "fail_mode = \"fail_closed\"");
+        let err = Config::parse(&text).unwrap_err();
+        assert!(err.contains("can never refuse an action"), "{err}");
     }
 
     #[test]
