@@ -1,0 +1,156 @@
+# Connect your app
+
+Your agent already names the tool server it calls, somewhere in a configuration file.
+Put the recorder in front of that command and the agent keeps working exactly as before,
+with a signed receipt written for each tool call that goes through it.
+
+Here is the whole change. One entry, before and after.
+
+```json
+"files": {
+  "command": "npx",
+  "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/dana/Documents"]
+}
+```
+
+```json
+"files": {
+  "command": "/Users/dana/provaneo/provaneo-recorder",
+  "args": [
+    "tap", "--config", "/Users/dana/provaneo/recorder.toml", "--",
+    "npx", "-y", "@modelcontextprotocol/server-filesystem", "/Users/dana/Documents"
+  ]
+}
+```
+
+The rule, in one line: the recorder becomes the command, and everything that used to be
+the command and its arguments moves after `--`, in the same order.
+
+Use full paths for the recorder and for `recorder.toml`. An app starts a tool server from
+whatever folder the app itself was started in, which is rarely yours, so a relative path
+is the most common reason this does not work first time.
+
+That is the connection. The rest of this page is where to find the file, and what to do
+when something does not look right.
+
+## Who this does not work for yet
+
+- **A tool server reached by a web address.** If the entry has a `url` rather than a
+  `command`, your app connects to something already running somewhere else. There is no
+  command for the recorder to stand in front of, so nothing on this page applies.
+- **An agent that calls tools in its own code.** If the agent imports a library and calls
+  it directly, the call never passes through a tool server, so the recorder never sees it.
+  The [README](../README.md) says the same thing under "What it can and cannot see".
+
+Both are real gaps, not oversights. The recorder records what goes through it.
+
+## Before you edit anything
+
+Set up a folder once, and note the two full paths you will need.
+
+```
+provaneo-recorder init --dir ~/provaneo --tenant your-name \
+  --fail-mode open --when-full keep-oldest --for your-username
+```
+
+That writes `recorder.toml`, the signing key and `trust-root.json`. `--for` is the name
+that appears in every receipt as the person the agent acted for. It is recorded as given,
+not checked against anything, and leaving it out records that nobody was named.
+
+## Where the file is
+
+| App | File to open |
+| --- | --- |
+| Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
+| Claude Code | `.mcp.json` in the project folder |
+| VS Code | `.vscode/mcp.json` in the workspace, or the `mcp.json` in your user profile |
+| Cursor | `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every project |
+
+Two notes on that table, because the detail bites.
+
+The top-level key is not the same everywhere. Most apps use `mcpServers`. VS Code's own
+format uses `servers` instead, so do not paste an entry between the two without checking
+which one the file already has. Whichever it is, the `command` and `args` inside the entry
+work the same way.
+
+**None of these apps has been tested by us.** The paths are what each app's own
+documentation gives, and the change is the same in all of them, but we have run the
+recorder against a tool server directly rather than through these apps. If one of them
+does something different, [tell us](https://github.com/provaneo/provaneo-recorder/issues)
+and this page gets fixed.
+
+## Any other app
+
+If your app starts a tool server by running a command, it works, whatever the file is
+called. Find the entry that names the server, then apply the one rule above: the recorder
+becomes the command, the old command and its arguments move after `--`.
+
+If the app takes a single command line rather than a command and a list of arguments, it
+is the same change written differently:
+
+```
+/Users/dana/provaneo/provaneo-recorder tap --config /Users/dana/provaneo/recorder.toml -- npx -y @modelcontextprotocol/server-filesystem /Users/dana/Documents
+```
+
+## If you start the server from your own code
+
+When your own program launches the tool server, change what it launches. Where you have
+
+```
+spawn("node", ["server.mjs"])
+```
+
+run the recorder instead, with the same command after `--`:
+
+```
+spawn("/Users/dana/provaneo/provaneo-recorder",
+      ["tap", "--config", "/Users/dana/provaneo/recorder.toml", "--", "node", "server.mjs"])
+```
+
+The recorder speaks the protocol on stdin and stdout and passes everything through
+untouched, so your client code does not change at all. `examples/session.mjs` in this
+repository does exactly this with the official client library.
+
+## How to tell it is working
+
+Restart the app, then ask the agent to do something that uses the tool. Afterwards:
+
+```
+provaneo-recorder verify --config ~/provaneo/recorder.toml
+```
+
+It prints what it checked and ends with a verdict. A receipt the recorder just wrote
+reads `canonical ok`, `signature valid`, and exits 0.
+
+You can also just look. `~/provaneo/receipts.jsonl` gains one line per tool call, plus one
+line written at startup that records the choices you made. If the file is empty after the
+agent has used the tool, the recorder is not in the path: check that you saved the file,
+restarted the app, and used full paths.
+
+The recorder keeps stdout for the protocol, so its own notes go to the app's error log.
+In Claude Desktop that is `mcp-server-NAME.log`, in `~/Library/Logs/Claude` on macOS and
+`%APPDATA%\Claude\logs` on Windows.
+
+## When it does not start
+
+- **Nothing happens and the tool disappears from the app.** The app could not start the
+  recorder. Almost always a path: use the full path to the binary, and on Windows include
+  `.exe`.
+- **The tool server itself does not start.** Launchers like `npx` are scripts rather than
+  programs on Windows. Write the full file name, `npx.cmd`, and its full path if that is
+  still not found.
+- **`No such file or directory` naming the key or the spool.** `recorder.toml` holds paths
+  relative to itself, so this means the file was moved away from the folder `init` made.
+  Pass the full path to `--config`.
+- **It refuses to start and names a choice.** The recorder has no default for what happens
+  when your rules cannot be evaluated, or when the spool fills. It says both choices in
+  plain words and exits. That is deliberate.
+
+## How to undo it
+
+Put the entry back as it was: the recorder's own command and the two arguments before `--`
+come out, and what follows becomes the command and its arguments again. Restart the app.
+
+Nothing else was changed. The receipts stay where they are and remain checkable, and the
+folder `init` wrote can be deleted whenever you want. Deleting the signing key means no
+further receipts can be written for that tenant, so keep it if you intend to carry on.

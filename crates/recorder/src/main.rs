@@ -691,6 +691,25 @@ fn init(
         }
     };
 
+    // Checked before anything is written, because a refusal leaves no half-made folder.
+    // The value goes into a TOML string and then verbatim into every receipt, so a quote, a
+    // backslash or a control character is refused rather than escaped: it would be
+    // unreadable in the record even if the file parsed.
+    if let Some(subject) = principal {
+        if subject.is_empty()
+            || subject
+                .chars()
+                .any(|c| c == '"' || c == '\\' || c.is_control())
+        {
+            return Err(format!(
+                "--for takes a plain name, such as a username or a staff number. \
+                 `{subject}` cannot be recorded as it stands, because it is empty or contains \
+                 a quote, a backslash or a control character, and this value appears in every \
+                 receipt exactly as typed."
+            ));
+        }
+    }
+
     std::fs::create_dir_all(dir.join("keys")).map_err(|e| format!("{}: {e}", dir.display()))?;
     let config_path = dir.join("recorder.toml");
     let key_path = dir.join("keys").join("tenant.private");

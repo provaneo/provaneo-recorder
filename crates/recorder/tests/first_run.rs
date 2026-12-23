@@ -69,6 +69,27 @@ fn who_the_agent_acts_for_is_declared_or_honestly_absent() {
         "init says so in plain words"
     );
 
+    // A name that cannot be recorded as it stands is refused outright, and nothing is left
+    // behind, because the value is written verbatim into every receipt.
+    let awkward = tempdir("principal-awkward");
+    std::fs::remove_dir_all(&awkward).expect("start from nothing");
+    let out = init(
+        &awkward,
+        &[
+            "--fail-mode",
+            "open",
+            "--when-full",
+            "keep-oldest",
+            "--for",
+            "da\"na",
+        ],
+    );
+    assert!(!out.status.success(), "a quoted name must be refused");
+    assert!(
+        !awkward.exists(),
+        "a refusal leaves no half-made folder behind"
+    );
+
     let named = tempdir("principal-named");
     let out = init(
         &named,

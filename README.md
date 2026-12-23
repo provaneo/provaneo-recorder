@@ -69,6 +69,9 @@ this:
 The recorder starts your server itself and passes every byte through in both directions.
 Your agent and your server are unchanged, and neither one knows it is there.
 
+[docs/connecting-your-app.md](docs/connecting-your-app.md) names the file to open for
+Claude Desktop, Claude Code, VS Code and Cursor, and says how to undo the change.
+
 **4. Run your agent as you normally would.** Each recorded tool call prints one line:
 
 ```
@@ -201,6 +204,7 @@ nor approve of them. See [docs/policy.md](docs/policy.md).
 | | |
 | --- | --- |
 | [INSTALL.md](INSTALL.md) | Every way to get it: archive, source, container, a service unit |
+| [docs/connecting-your-app.md](docs/connecting-your-app.md) | The file to edit in each app, and how to undo it |
 | [docs/configuration.md](docs/configuration.md) | Every key in `recorder.toml` |
 | [docs/mcp.md](docs/mcp.md) | What is recorded from MCP traffic |
 | [docs/a2a.md](docs/a2a.md) | What is recorded from A2A exchanges |
