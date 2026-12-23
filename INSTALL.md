@@ -48,6 +48,12 @@ cargo build --release
 
 ## 3. A container image
 
+An image is built for each release at `ghcr.io/provaneo/provaneo-recorder`, but it is not
+usable yet: the package is not readable without a GitHub login, and we have not run it
+ourselves. Use the archive or build from source until this paragraph says otherwise.
+
+When it is published, this is the shape of it:
+
 ```
 docker run --rm ghcr.io/provaneo/provaneo-recorder:latest --version
 ```
