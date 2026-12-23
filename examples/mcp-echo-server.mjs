@@ -40,7 +40,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       jsonrpc: "2.0",
       id,
       result: {
-        protocolVersion: "2026-07-28",
+        // Answer with the version the client asked for. A fixed version here means a real
+        // client refuses the handshake, which is what happened the first time this example
+        // was run inside an actual app rather than against our own test client.
+        protocolVersion: params?.protocolVersion ?? "2026-07-28",
         capabilities: { tools: {} },
         serverInfo: { name: "example-files", version: "1.2.0" },
       },

@@ -62,7 +62,7 @@ not checked against anything, and leaving it out records that nobody was named.
 | App | File to open |
 | --- | --- |
 | Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
-| Claude Code | `.mcp.json` in the project folder |
+| Claude Code | `.mcp.json` in the project folder (tested on Windows) |
 | VS Code | `.vscode/mcp.json` in the workspace, or the `mcp.json` in your user profile |
 | Cursor | `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every project |
 
@@ -73,11 +73,12 @@ format uses `servers` instead, so do not paste an entry between the two without 
 which one the file already has. Whichever it is, the `command` and `args` inside the entry
 work the same way.
 
-**None of these apps has been tested by us.** The paths are what each app's own
-documentation gives, and the change is the same in all of them, but we have run the
-recorder against a tool server directly rather than through these apps. If one of them
-does something different, [tell us](https://github.com/provaneo/provaneo-recorder/issues)
-and this page gets fixed.
+**One of these has been tested by us, and three have not.** Claude Code on Windows was run
+end to end against `.mcp.json` exactly as described here, with full paths: it listed the
+tools, called one, and the receipt for that call checks out. Claude Desktop, VS Code and
+Cursor have not been tried, and their paths here are what each app's own documentation
+gives. The change is the same in all four. If one of them does something different,
+[tell us](https://github.com/provaneo/provaneo-recorder/issues) and this page gets fixed.
 
 ## Any other app
 
