@@ -162,7 +162,11 @@ jobs:
 
   image:
     needs: build
-    if: ${{ !github.event.repository.private }}
+    # Two gates, not one. The private gate alone meant this job sat skipped through every
+    # rehearsal and then fired by itself on the first public tag, publishing an image nobody
+    # had run. It now also needs the repository variable PUBLISH_IMAGE set to true, so
+    # publishing an image is a deliberate act rather than a side effect of going public.
+    if: ${{ !github.event.repository.private && vars.PUBLISH_IMAGE == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
