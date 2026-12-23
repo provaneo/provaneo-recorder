@@ -144,9 +144,18 @@ under an earlier epoch stay checkable, because the trust root keeps it.
 
 ## Where it sits
 
-The default shape is a **tap**: it stands beside the traffic and never in its path. It
-cannot refuse an action, cannot delay one, and if it dies your agent keeps working. That
-is deliberate. A recorder that can take your production agents down is not worth having.
+The default shape is a **tap**. It starts your tool server and forwards every byte in both
+directions untouched, and it has no way to refuse an action: there is no code path in it
+that can answer the agent itself or hold a call back. It does add a little time, because
+the bytes pass through it, and that is measured rather than claimed: 1.25 ms at the 99th
+percentile of added round trip at 1,000 calls a minute, in [docs/load.md](docs/load.md).
+Signing happens off the hot path, so a slow disk does not become a slow agent.
+
+Being honest about the failure case, because it is the one that matters: if the recorder is
+killed, your tool server is not killed with it, but the agent's connection runs through the
+recorder, so that connection breaks and the agent has to start its server again, as it would
+after any crash. What the tap guarantees is that it cannot block or alter a call, not that
+it cannot fail.
 
 Receipts are written to a file in your own folder, one JSON object per line, and nothing
 is sent anywhere. If you want them collected somewhere central, `ship` sends them to an
@@ -164,17 +173,22 @@ system another way, through a library it imported or an HTTP call of its own, is
 recorded, because the recorder never saw it. What you put the recorder in front of is what
 gets receipts.
 
-It can also lose one. If the disk fills, or traffic arrives faster than it can be written,
-something has to give, and `--when-full` is where you said what. Whatever is lost is
-counted, and the count is printed at the end of the run alongside what was written, so the
-number is never quietly wrong. A lost receipt takes its sequence number with it, and the
-summary names the sequence numbers that are missing, in the same words a reader checking
-your chain will use. The gap is visible rather than silent, which is the point.
+It can also lose one, in two different ways, and they are not equally visible. Whatever is
+lost is counted either way, and the count is printed at the end of the run alongside what
+was written, so the number is never quietly wrong.
 
-Which end gets dropped is your choice, not ours, and the summary says so by naming the
-option you picked. That distinction matters the first time somebody has to explain a gap to
-a third party: a receipt was lost by the policy its operator configured, which is a
-different sentence from the recorder having failed.
+If the spool fills up, the receipt was already made and already holds a sequence number, so
+it takes that number with it. The summary names the sequence numbers that are missing, in
+the same words a reader checking your chain will use, and the reader sees the same gap. If
+instead traffic arrives faster than the recorder can sign and write it, the observation is
+dropped before it ever becomes a receipt, so there is no sequence number and the chain
+cannot show it at all. The recorder says so in plain words when it happens, and this is the
+case that anchoring exists to close. Anchoring is not built yet.
+
+Which end gets dropped when the spool fills is your choice, not ours, and the summary says
+so by naming the option you picked. That distinction matters the first time somebody has to
+explain a gap to a third party: a receipt was lost by the policy its operator configured,
+which is a different sentence from the recorder having failed.
 
 ## What it never records
 

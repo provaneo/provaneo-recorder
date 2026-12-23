@@ -782,7 +782,7 @@ fn init(
         r#"schema = "recorder/v1"
 
 [recorder]
-# tap stands beside the traffic and never in its path.
+# tap forwards every byte untouched and can never refuse or alter a call.
 shape = "tap"
 estate = "{estate}"
 # Chosen by you with --fail-mode. There is no default for this anywhere.

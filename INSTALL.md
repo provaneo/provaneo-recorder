@@ -26,9 +26,11 @@ Check what you downloaded before you run it:
 sha256sum -c SHA256SUMS
 ```
 
-The checksums file is signed by the release workflow through its own identity. To check
-that signature you need [cosign](https://docs.sigstore.dev/) or the sigstore CLI; the
-release page carries the `.sigstore` bundle beside it.
+The checksums file is signed by the release workflow through its own identity, and the
+signature sits beside it on the release page as `SHA256SUMS.sigstore.json`. To check it you
+need [cosign](https://docs.sigstore.dev/) or the sigstore CLI. Note what that signature
+covers: the list of checksums, not each archive directly, so it tells you the list came
+from our release workflow and `sha256sum -c` ties your download to that list.
 
 ## 2. From source
 

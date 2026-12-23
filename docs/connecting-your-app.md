@@ -1,7 +1,7 @@
 # Connect your app
 
 Your agent already names the tool server it calls, somewhere in a configuration file.
-Put the recorder in front of that command and the agent keeps working exactly as before,
+Put the recorder in front of that command and the agent keeps working as before,
 with a signed receipt written for each tool call that goes through it.
 
 Here is the whole change. One entry, before and after.
