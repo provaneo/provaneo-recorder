@@ -70,14 +70,16 @@ The README's five-step path is the shortest route and it is the one to follow fi
 short:
 
 ```
-provaneo-recorder init --fail-mode open --when-full keep-oldest
+provaneo-recorder init --fail-mode open --when-full keep-oldest --for your-username
 provaneo-recorder tap --config recorder.toml -- node your-mcp-server.mjs
 provaneo-recorder verify
 ```
 
 `init` writes the signing key, the trust root and `recorder.toml` into the folder you give
-it, defaulting to the current one. Run it without those two flags and it explains both
-choices and stops, because neither has a default anywhere in this product.
+it, defaulting to the current one. Run it without the two choice flags and it explains both
+choices and stops, because neither has a default anywhere in this product. `--for` names
+the person the agent acts for, which the recorder records and does not verify; without it
+receipts say nobody was named.
 
 Every path inside `recorder.toml` is read as relative to that file, so the folder keeps
 working when the recorder is started from somewhere else, as a service is.

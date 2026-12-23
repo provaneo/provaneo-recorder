@@ -284,7 +284,9 @@ fn entity(
 ) -> Result<Entity, String> {
     let uid = EntityUid::from_type_name_and_id(
         cedar_policy::EntityTypeName::from_str(kind).map_err(|e| e.to_string())?,
-        cedar_policy::EntityId::from_str(id).map_err(|e| e.to_string())?,
+        // Infallible in Cedar: an entity id is any string, so the error type is
+        // uninhabited and a `?` here would be dead code that newer compilers reject.
+        cedar_policy::EntityId::new(id),
     );
     Entity::new(uid, attrs, HashSet::new()).map_err(|e| format!("{kind}: {e}"))
 }

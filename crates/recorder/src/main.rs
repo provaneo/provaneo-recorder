@@ -124,6 +124,11 @@ enum Command {
         /// `keep-newest` loses old ones, `stop` records nothing further.
         #[arg(long)]
         when_full: Option<String>,
+        /// Who the agent is acting for: a username, an employee number, whatever your own
+        /// systems call them. Left out, every receipt says `system`, meaning nobody was
+        /// named. This is what you declare, not an identity the recorder checked.
+        #[arg(long = "for")]
+        principal: Option<String>,
         /// Overwrite files that are already there.
         #[arg(long)]
         force: bool,
@@ -227,8 +232,17 @@ fn run() -> Result<(), String> {
             tenant,
             fail_mode,
             when_full,
+            principal,
             force,
-        } => init(&dir, &estate, &tenant, fail_mode, when_full, force),
+        } => init(
+            &dir,
+            &estate,
+            &tenant,
+            fail_mode,
+            when_full,
+            principal.as_deref(),
+            force,
+        ),
         Command::Verify { config, receipt } => verify_cmd(&config, receipt.as_deref()),
         Command::TrustRoot {
             public_key,
@@ -637,6 +651,7 @@ fn init(
     tenant: &str,
     fail_mode: Option<String>,
     when_full: Option<String>,
+    principal: Option<&str>,
     force: bool,
 ) -> Result<(), String> {
     let (Some(fail_mode), Some(when_full)) = (fail_mode, when_full) else {
@@ -721,6 +736,29 @@ fn init(
     )
     .map_err(|e| format!("{}: {e}", root_path.display()))?;
 
+    // The principal is declared, never inferred. MCP carries no human identity, so if the
+    // operator does not say who the agent is acting for, the honest answer is nobody, and
+    // the receipt says `system` rather than guessing.
+    let principal_block = match principal {
+        Some(subject) => {
+            if subject.contains('@') {
+                eprintln!(
+                    "provaneo-recorder: `{subject}` looks like an email address, and it will \
+                     appear in every receipt exactly as typed. A username or staff number is \
+                     usually the better thing to record."
+                );
+            }
+            format!(
+                "\n[principal]\n# Declared by you with --for. The recorder records this, it does \
+                 not check it.\ntype = \"human\"\nsubject = \"{subject}\"\n"
+            )
+        }
+        None => "\n[principal]\n# Nobody was named with --for, so receipts say nobody was named.\n\
+                 # The protocol carries no human identity and the recorder never guesses one.\n\
+                 type = \"system\"\n"
+            .to_string(),
+    };
+
     let config = format!(
         r#"schema = "recorder/v1"
 
@@ -730,7 +768,7 @@ shape = "tap"
 estate = "{estate}"
 # Chosen by you with --fail-mode. There is no default for this anywhere.
 fail_mode = "{fail_mode}"
-
+{principal_block}
 [tenant]
 id = "{tenant}"
 epoch = "{epoch}"
@@ -750,6 +788,14 @@ overflow = "{overflow}"
     eprintln!("  recorder.toml        what you chose");
     eprintln!("  keys/tenant.private  the signing key. Nobody else needs this file");
     eprintln!("  trust-root.json      the public half. Hand this to anybody checking a receipt");
+    eprintln!();
+    match principal {
+        Some(subject) => eprintln!("Receipts will say the agent acted for {subject}."),
+        None => eprintln!(
+            "Receipts will say nobody was named, because you did not pass --for. Pass it \
+             and run again to name the person the agent acts for."
+        ),
+    }
     eprintln!();
     eprintln!("Put the recorder in front of the tool server your agent calls:");
     eprintln!("  provaneo-recorder tap --config recorder.toml -- <your server command>");

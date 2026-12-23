@@ -26,7 +26,7 @@ full path below.
 **2. Set the folder up.**
 
 ```
-provaneo-recorder init --fail-mode open --when-full keep-oldest
+provaneo-recorder init --fail-mode open --when-full keep-oldest --for your-username
 ```
 
 ```
@@ -34,12 +34,20 @@ Ready. In .:
   recorder.toml        what you chose
   keys/tenant.private  the signing key. Nobody else needs this file
   trust-root.json      the public half. Hand this to anybody checking a receipt
+
+Receipts will say the agent acted for your-username.
 ```
 
 Two choices have no default anywhere in this product, because both decide what happens
 to somebody else's traffic and somebody else's evidence. Run `init` with neither flag and
 it prints both questions and stops. The pair above is the safe one to try: nothing is
 ever blocked, and no history is overwritten.
+
+`--for` is who the agent is acting for, in whatever your own systems call them. It is what
+you declare, not an identity the recorder checked, because the protocol carries no human
+identity at all. Leave it out and every receipt honestly says nobody was named. One name
+covers the whole run; [docs/configuration.md](docs/configuration.md) says what naming
+different people per request would take, and why it is not possible yet.
 
 **3. Put the recorder in front of the tools.** Your agent already names a command for its
 tool server. Put the recorder in front of it, with your own command after the `--`:

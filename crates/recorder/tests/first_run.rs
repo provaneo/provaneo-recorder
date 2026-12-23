@@ -48,6 +48,82 @@ fn init_refuses_to_choose_the_two_choices_for_you() {
 }
 
 #[test]
+fn who_the_agent_acts_for_is_declared_or_honestly_absent() {
+    // The promise on the front of this product is a record that names a person, so a
+    // folder set up without naming one has to say nobody was named rather than imply one.
+    let dir = tempdir("principal");
+    let out = init(&dir, &["--fail-mode", "open", "--when-full", "keep-oldest"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let config = std::fs::read_to_string(dir.join("recorder.toml")).expect("config reads");
+    assert!(config.contains("type = \"system\""), "{config}");
+    assert!(
+        !config.contains("subject"),
+        "nobody is named when nobody was given: {config}"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("nobody was named"),
+        "init says so in plain words"
+    );
+
+    let named = tempdir("principal-named");
+    let out = init(
+        &named,
+        &[
+            "--fail-mode",
+            "open",
+            "--when-full",
+            "keep-oldest",
+            "--for",
+            "dana",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let config = std::fs::read_to_string(named.join("recorder.toml")).expect("config reads");
+    assert!(config.contains("type = \"human\""), "{config}");
+    assert!(config.contains("subject = \"dana\""), "{config}");
+
+    // And the name has to reach the receipt, not just the file. The fixture is stripped of
+    // its own principal first, because a capture that states who was acting keeps that
+    // name: it records what was true where it was taken, not here.
+    let capture = named.join("capture.json");
+    let fixture =
+        std::fs::read_to_string("../recorder-core/fixtures/mcp/01-tool-call-succeeded.json")
+            .expect("fixture reads");
+    let mut entry: serde_json::Value = serde_json::from_str(&fixture).expect("fixture parses");
+    entry["context"]
+        .as_object_mut()
+        .expect("a context")
+        .remove("principal");
+    std::fs::write(&capture, entry.to_string()).expect("capture writes");
+
+    let out = recorder()
+        .arg("replay")
+        .arg("--config")
+        .arg(named.join("recorder.toml"))
+        .arg(&capture)
+        .output()
+        .expect("replay runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let written = std::fs::read_to_string(named.join("receipts.jsonl")).expect("spool reads");
+    assert!(
+        written.contains("\"principal\":{\"type\":\"human\",\"subject\":\"dana\"}"),
+        "the receipt names who was declared: {written}"
+    );
+}
+
+#[test]
 fn a_recorded_session_checks_out_and_an_edited_one_does_not() {
     let dir = tempdir("session");
     let out = init(&dir, &["--fail-mode", "open", "--when-full", "keep-oldest"]);

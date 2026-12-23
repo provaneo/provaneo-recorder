@@ -75,11 +75,38 @@ first receipt of the run records which policy was chosen.
 | Field | Notes |
 | --- | --- |
 | `type` | `human`, `scheduled` or `system`. Defaults to `system`. |
-| `subject`, `idp`, `delegation_id` | Optional, and only where the deployment genuinely knows them. |
+| `subject` | Who the agent is acting for, in whatever your own systems call them. `provaneo-recorder init --for <who>` writes this and sets `type` to `human`. |
+| `idp`, `delegation_id` | Optional, and only where the deployment genuinely knows them. |
 
-MCP carries no human principal. Where the deployment cannot name one, the receipt says
-`system`, and that absence is itself the finding. The recorder never infers a human from
-traffic: a wrong name in an incident report is worse than an honest blank.
+Three things about this field are worth being exact about, because it is the one an
+incident report turns on.
+
+**It is declared, not checked.** `subject` is what the operator wrote in this file. The
+recorder does not authenticate anybody and cannot: MCP carries no human identity at all.
+A receipt therefore says who the operator declared the agent was acting for, which is a
+weaker and more honest claim than knowing who it was.
+
+**One name covers the whole run.** Every receipt from one recorder process carries the same
+principal, because it comes from this file and the file is read once at startup. Naming a
+different person per request is not possible today. It needs the agent to pass the identity
+in the call, which no protocol the recorder speaks has a place for yet, or a deployment
+shape that sits where the identity already is, such as the gateway shape, which is not
+built. If you run one agent per person, run one recorder per agent and the names are right.
+
+**Leave it out rather than guess.** With no `--for`, the receipt says `system`, meaning
+nobody was named, and that absence is itself a finding. A wrong name in an incident report
+is worse than an honest blank, so the recorder never infers a human from traffic.
+
+One exception, and it only applies to `replay`. A capture file that carries its own
+principal keeps it, because a capture records what was true where it was taken rather than
+where it is replayed. The configured principal fills the gap only where the capture names
+nobody.
+
+On privacy: `subject` is recorded verbatim in every receipt, so a username or a staff number
+is a better thing to put there than an email address, and `init` says so if what you pass
+looks like one. The format has a separate `email_hash` field for exactly this reason, a
+keyed hash rather than an address, because a bare hash of a short address can be guessed
+back. The recorder does not write `email_hash` yet.
 
 ## Example
 

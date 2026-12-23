@@ -11,11 +11,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # The record's shape lives in the format repository and is a path dependency here,
-      # pinned to a tag. The tag and this repository's Cargo.lock have to move together: a
-      # tag whose receipt-core version disagrees with the lock fails only the --locked
-      # builds, which means it goes green here and breaks the release.
-      # so both are checked out, side by side, exactly as a contributor would clone them.
+      # The record's shape lives in the format repository and is a path dependency here, so
+      # both are checked out side by side, exactly as a contributor would clone them. The
+      # tag and this repository's Cargo.lock have to move together: a tag whose receipt-core
+      # version disagrees with the lock fails only the --locked builds, which means it goes
+      # green here and breaks the release.
       - uses: actions/checkout@v5
         with:
           path: provaneo-recorder
@@ -64,19 +64,19 @@ jobs:
 
       - name: Record a session and read it back
         working-directory: provaneo-recorder
+        # Deliberately the same three commands the README gives a newcomer, rather than a
+        # bespoke setup, so this job fails if the documented path ever stops working.
         run: |
           set -euo pipefail
+          bin=$PWD/target/release/provaneo-recorder
           mkdir -p run/ci
-          bin=target/release/provaneo-recorder
-          $bin keygen --out run/ci/tenant
-          $bin trust-root --public-key run/ci/tenant.public.json \
-            --key-id ten_8f2c1a/2026-12 \
-            --not-before 2026-12-01T00:00:00Z --not-after 2027-03-01T00:00:00Z \
-            --out run/ci/trust-root.json
-          sed -e 's#run/keys/tenant.private#run/ci/tenant.private#' \
-              -e 's#run/spool/receipts.jsonl#run/ci/receipts.jsonl#' \
-              examples/recorder.toml > run/ci.toml
-          node examples/session.mjs $bin run/ci.toml > /dev/null
+          $bin init --dir run/ci --tenant ten_8f2c1a --estate ci \
+            --fail-mode open --when-full keep-oldest --for ci-user
+          node examples/session.mjs $bin run/ci/recorder.toml > /dev/null
+          # The recorder's own check, which runs the published reader's code in process.
+          $bin verify --config run/ci/recorder.toml
+          # And the published reader itself, as an outsider would run it, so a change on
+          # either side of the path dependency shows up here.
           tail -1 run/ci/receipts.jsonl > run/ci/tip.json
           ../provaneo-receipt/target/release/provaneo verify run/ci/tip.json \
             --trust-root run/ci/trust-root.json \
