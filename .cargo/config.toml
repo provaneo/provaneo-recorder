@@ -1,0 +1,9 @@
+# Build paths would otherwise be baked into panic messages and debug information, which
+# leaks the layout of whoever's machine did the build and makes two builds of the same
+# source differ. Remapping them is what makes a release reproducible.
+[build]
+rustflags = [
+  "--remap-path-prefix=/home/runner/work=/build",
+  "--remap-path-prefix=/Users/runner/work=/build",
+  "--remap-path-prefix=D:\\a=/build",
+]

@@ -1,0 +1,76 @@
+{
+  "context": {
+    "callee": null,
+    "caller": null,
+    "estate": "partner-agents",
+    "principal": {
+      "type": "system"
+    },
+    "transport": "jsonrpc"
+  },
+  "expected": {
+    "action": {
+      "method": "SendStreamingMessage",
+      "params_hash": "sha256:9d5ea3d79935fe907115e43485983f725087b4a2fb93a12de10c92631bd81889",
+      "part_kinds": [
+        "data"
+      ],
+      "protocol": "a2a/0.3-assumed-absent-header",
+      "resource": {
+        "estate": "partner-agents"
+      },
+      "tool": "SendStreamingMessage",
+      "transport": "jsonrpc"
+    },
+    "agent": {
+      "id": "a2a-agent:unidentified",
+      "runtime": "a2a/jsonrpc"
+    },
+    "invocation": {
+      "chain": [
+        {
+          "actor": "a2a-agent:unidentified",
+          "hop": 0
+        },
+        {
+          "actor": "a2a-agent:unidentified",
+          "hop": 1
+        }
+      ],
+      "trace_id": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+      "trigger": "role:ROLE_UNSPECIFIED"
+    },
+    "outcome": {
+      "error_class": "no_response_observed",
+      "status": "unknown"
+    },
+    "principal": {
+      "type": "system"
+    }
+  },
+  "latency_ms": null,
+  "note": "Neither agent named itself and no version header arrived. Everything missing is recorded as missing.",
+  "protocol": "a2a",
+  "request": {
+    "id": "req-40",
+    "jsonrpc": "2.0",
+    "method": "SendStreamingMessage",
+    "params": {
+      "message": {
+        "messageId": "msg-77",
+        "metadata": {
+          "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        },
+        "parts": [
+          {
+            "data": {
+              "order_id": 88213
+            }
+          }
+        ],
+        "role": "ROLE_UNSPECIFIED"
+      }
+    }
+  },
+  "response": null
+}

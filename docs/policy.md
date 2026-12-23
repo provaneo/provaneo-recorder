@@ -1,0 +1,162 @@
+# Policy
+
+The engine is ours. The rules are the customer's. The receipt records the digest of
+their bundle together with the version of our engine, and that pair is what lets us say,
+in writing and truthfully, that we evaluated the rules they wrote rather than deciding
+anything ourselves.
+
+Three things this will never do, and they are constraints rather than missing features:
+it never authors, suggests, scores or tunes a rule; it never ships a default bundle; and
+it never produces an allow that no rule of the customer's asked for.
+
+## Cedar, and why
+
+Cedar is Apache-2.0, it evaluates deterministically, and it embeds in Rust with no
+serialisation hop, so a decision happens in the same process as the recording and no
+network call sits in anybody's hot path. The engine version is recorded in every receipt
+it decided, so a decision can be reproduced later against the engine that made it.
+
+## A bundle
+
+A directory with a manifest, an entity schema and the rule files the manifest lists.
+
+```
+bundle.json
+schema.cedarschema
+policies/00-tools.cedar
+policies/10-payments.cedar
+```
+
+```json
+{
+  "schema": "policy-bundle/v1",
+  "bundle_id": "example-bundle",
+  "version": "1",
+  "default": "deny",
+  "entity_schema": "schema.cedarschema",
+  "policies": ["policies/00-tools.cedar", "policies/10-payments.cedar"]
+}
+```
+
+`default` has no default. It says what happens to an action no rule matched, and the two
+values are the only honest ones:
+
+- `deny`: the action is refused.
+- `not_evaluated`: the action is recorded as undecided.
+
+There is no third value, because the third value would be an implicit allow and this
+product does not have one. A bundle that states no default is refused at load, with both
+choices named in the error.
+
+The bundle's digest covers the manifest and every file it named, hashed as read. Change a
+rule and the digest changes, which is how a receipt from last March can be traced to the
+exact rules that decided it.
+
+## What a rule can see
+
+The entity model is in `schema.cedarschema`, and every attribute in it is something a
+receipt records. That is the design: anything a rule can read is something the record
+will later show an auditor.
+
+| Entity | Attributes |
+| --- | --- |
+| `Principal` | `type`, `idp`, `delegation_id` |
+| `Agent` | `name`, `version`, `runtime` |
+| `Tool` | `name`, `estate`, `protocol`, `transport`, `tool_digest`, `server` |
+
+The request is `principal` acting on a `Tool` under `Action::"call"`, with the calling
+agent and the observed selectors in the context. A tool is named `<estate>/<tool>`, so
+the same tool name in two estates is two different things to a rule, which is what an
+operator means by it.
+
+No parameter value is anywhere in the model, because no parameter value leaves the
+recorder. A rule can match on the names of the arguments or the kinds of part sent, which
+the adapters observe, and on nothing inside them.
+
+## Naming your rules
+
+Give every rule an `@id`. Cedar numbers rules `policy0`, `policy1` and so on when it
+parses a file, and those identifiers end up in the receipt as the rules that produced the
+decision. `policy1` tells an auditor nothing. `tools.user-deletion.never-from-an-agent`
+tells them what you meant.
+
+```
+@id("tools.user-deletion.never-from-an-agent")
+forbid(principal, action, resource) when { resource.name == "delete_user" };
+```
+
+## Obligations
+
+An `@obligation` annotation on a rule that permits turns the decision into
+`allow_with_obligations` and puts the obligations in the receipt. Several are separated
+by commas.
+
+```
+@id("payments.send.under-a-named-human")
+@obligation("notify_finance_channel, retain_7y")
+permit(principal, action == Action::"call", resource)
+when { resource.name == "payment.send" && principal.type == "human" };
+```
+
+Obligations are recorded, never performed here. What the caller does with the set it is
+handed is the caller's own behaviour.
+
+## The four decisions
+
+| Decision | When |
+| --- | --- |
+| `allow` | A rule permitted it and none forbade it. |
+| `deny` | A rule forbade it, or nothing matched and the bundle's default is `deny`. |
+| `allow_with_obligations` | Permitted by a rule carrying obligations. |
+| `not_evaluated` | No bundle, an unreadable bundle, an evaluation error, or nothing matched where the bundle's default is `not_evaluated`. |
+
+A `deny` that came from a rule names the rule in `policy.matched`. A `deny` that came
+from the bundle's default names no rule and carries `reason: no_matching_policy`, so the
+two are never confused in a record somebody has to defend.
+
+An evaluation error is `not_evaluated` with the error, never an allow and never a deny.
+What happens to the action then is the configured fail mode, which is the operator's
+documented choice and has no default.
+
+## The test harness
+
+Made to run in the customer's own continuous integration, so a change to their rules is
+reviewed like a change to their code.
+
+```
+provaneo-recorder policy --bundle examples/policy-bundle \
+    --fixtures examples/policy-actions.jsonl
+```
+
+It prints the bundle's identity and digest, whether the rules validate against the
+bundle's own schema, and the decision each captured action receives with the rules that
+produced it. The output is deterministic, so a continuous integration job diffs it and a
+reviewer sees what a rule change did before it reaches anybody's traffic.
+
+Add `--bench 2000` to decide every captured action two thousand times and print the
+latency spread. The figure to watch is p99 against a bundle the size of yours:
+
+```
+node examples/make-large-bundle.mjs /tmp/big 500
+provaneo-recorder policy --bundle /tmp/big --fixtures examples/policy-actions.jsonl \
+    --bench 2000
+```
+
+## Enforced mode
+
+`policy.mode = "enforced"` means a deny is acted on, and it needs a shape that stands in
+the path of the traffic. A tap copies traffic and never stands in its path, so enforced
+mode with the tap shape is refused at startup rather than quietly observed.
+
+Enforced mode also refuses to start when the bundle will not load, because starting would
+mean an implicit allow. In observed mode the recorder starts, says loudly that the rules
+could not be read, and records `not_evaluated` with that reason on every receipt: a
+recorder that stops recording when the rules break has lost the evidence as well as the
+rules.
+
+## Examples are illustrations
+
+`examples/policy-bundle` exists so the engine has something to run and a reader has
+something to copy the shape of. Nothing loads it automatically, each file says in its
+header that it is an illustration and not a recommendation, and no rule in it is a
+baseline, a starting point or a best practice.

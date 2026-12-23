@@ -1,0 +1,106 @@
+{
+  "context": {
+    "callee": {
+      "name": "refund-agent",
+      "version": "3.0.0"
+    },
+    "caller": {
+      "name": "support-bot",
+      "version": "1.4.2"
+    },
+    "estate": "partner-agents",
+    "principal": {
+      "idp": "okta",
+      "subject": "u_902",
+      "type": "human"
+    },
+    "revision": "0.3",
+    "transport": "jsonrpc"
+  },
+  "expected": {
+    "action": {
+      "method": "message/send",
+      "params_hash": "sha256:82dc24404a51f93b6a1ded0173d45b2ce2be39505d014789b61fc3e583cd4551",
+      "part_kinds": [
+        "file",
+        "text"
+      ],
+      "protocol": "a2a/0.3",
+      "resource": {
+        "agent": "refund-agent",
+        "agent_version": "3.0.0",
+        "estate": "partner-agents"
+      },
+      "tool": "message/send",
+      "transport": "jsonrpc"
+    },
+    "agent": {
+      "id": "a2a-agent:support-bot",
+      "name": "support-bot",
+      "runtime": "a2a/jsonrpc",
+      "version": "1.4.2"
+    },
+    "invocation": {
+      "chain": [
+        {
+          "actor": "a2a-agent:support-bot",
+          "hop": 0
+        },
+        {
+          "actor": "a2a-agent:refund-agent",
+          "hop": 1
+        }
+      ],
+      "session_id": "ctx-aa1",
+      "trigger": "user_message"
+    },
+    "outcome": {
+      "code": "working",
+      "error_class": "task_not_terminal",
+      "latency_ms": 310,
+      "status": "unknown"
+    },
+    "principal": {
+      "idp": "okta",
+      "subject": "u_902",
+      "type": "human"
+    }
+  },
+  "latency_ms": 310,
+  "note": "The 0.3 spelling, still in the field: slash-style method, lower-case role and an explicit part kind.",
+  "protocol": "a2a",
+  "request": {
+    "id": 14,
+    "jsonrpc": "2.0",
+    "method": "message/send",
+    "params": {
+      "message": {
+        "contextId": "ctx-aa1",
+        "messageId": "msg-91",
+        "parts": [
+          {
+            "kind": "text",
+            "text": "Refund order 88213"
+          },
+          {
+            "file": {
+              "name": "receipt.pdf"
+            },
+            "kind": "file"
+          }
+        ],
+        "role": "user"
+      }
+    }
+  },
+  "response": {
+    "id": 14,
+    "jsonrpc": "2.0",
+    "result": {
+      "id": "task-2002",
+      "status": {
+        "state": "working"
+      }
+    }
+  }
+}

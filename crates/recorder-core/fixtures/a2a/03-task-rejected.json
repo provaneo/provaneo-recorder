@@ -1,0 +1,96 @@
+{
+  "context": {
+    "callee": {
+      "name": "invoice-agent",
+      "version": "0.9.3"
+    },
+    "caller": {
+      "name": "planner",
+      "version": "2.1.0"
+    },
+    "estate": "partner-agents",
+    "principal": {
+      "type": "system"
+    },
+    "revision": "1.0",
+    "transport": "jsonrpc"
+  },
+  "expected": {
+    "action": {
+      "method": "SendMessage",
+      "params_hash": "sha256:af2a914a87780e9c36edfefcaade88cd10afa6fcc0c0ab6426cc9060cbc760dc",
+      "part_kinds": [
+        "text"
+      ],
+      "protocol": "a2a/1.0",
+      "resource": {
+        "agent": "invoice-agent",
+        "agent_version": "0.9.3",
+        "estate": "partner-agents"
+      },
+      "tool": "SendMessage",
+      "transport": "jsonrpc"
+    },
+    "agent": {
+      "id": "a2a-agent:planner",
+      "name": "planner",
+      "runtime": "a2a/jsonrpc",
+      "version": "2.1.0"
+    },
+    "invocation": {
+      "chain": [
+        {
+          "actor": "a2a-agent:planner",
+          "hop": 0
+        },
+        {
+          "actor": "a2a-agent:invoice-agent",
+          "hop": 1
+        }
+      ],
+      "session_id": "ctx-7f2",
+      "trigger": "agent_delegation"
+    },
+    "outcome": {
+      "code": "TASK_STATE_REJECTED",
+      "error_class": "task_rejected",
+      "latency_ms": 95,
+      "status": "failed"
+    },
+    "principal": {
+      "type": "system"
+    }
+  },
+  "latency_ms": 95,
+  "note": "The called agent refused the work. Failed, with the state as the wire spelled it.",
+  "protocol": "a2a",
+  "request": {
+    "id": "req-12",
+    "jsonrpc": "2.0",
+    "method": "SendMessage",
+    "params": {
+      "message": {
+        "contextId": "ctx-7f2",
+        "messageId": "msg-60",
+        "parts": [
+          {
+            "text": "Pay invoice INV-9001"
+          }
+        ],
+        "role": "ROLE_AGENT"
+      }
+    }
+  },
+  "response": {
+    "id": "req-12",
+    "jsonrpc": "2.0",
+    "result": {
+      "task": {
+        "id": "task-1190",
+        "status": {
+          "state": "TASK_STATE_REJECTED"
+        }
+      }
+    }
+  }
+}

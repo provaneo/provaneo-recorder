@@ -1,0 +1,30 @@
+# The recorder's configuration. Two fields have no default, because both decide what
+# happens to somebody else's traffic and somebody else's evidence.
+
+schema = "recorder/v1"
+
+[recorder]
+shape = "tap"
+# No default. fail_open: policy that cannot be evaluated does not stop the action.
+#             fail_closed: policy that cannot be evaluated stops the action.
+fail_mode = "fail_open"
+estate = "example-files"
+
+[tenant]
+id = "ten_8f2c1a"
+epoch = "2026-12"
+private_key = "run/keys/tenant.private"
+
+[policy]
+# No bundle yet, so every decision is recorded as not_evaluated with its reason.
+mode = "observed"
+
+[spool]
+path = "run/spool/receipts.jsonl"
+max_bytes = 67108864
+# No default. drop_oldest | drop_newest | stop.
+overflow = "stop"
+
+[principal]
+# MCP carries no human principal, and the recorder does not invent one.
+type = "system"

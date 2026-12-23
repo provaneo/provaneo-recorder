@@ -1,0 +1,103 @@
+{
+  "context": {
+    "client": {
+      "name": "example-agent",
+      "version": "0.4.1"
+    },
+    "estate": "example-files",
+    "principal": {
+      "type": "system"
+    },
+    "revision": "2026-07-28",
+    "server": {
+      "name": "example-files",
+      "version": "1.2.0"
+    },
+    "session_id": "ses_fixture",
+    "tool_definition": {
+      "description": "Delete a user by identifier.",
+      "inputSchema": {
+        "properties": {
+          "user_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "delete_user"
+    },
+    "transport": "stdio"
+  },
+  "expected": {
+    "action": {
+      "argument_names": [
+        "user_id"
+      ],
+      "params_hash": "sha256:4463edb800081d59a243e9ca4f9ec41605921676d26c0f82a98ab520f6ebb1a7",
+      "params_schema_hash": "sha256:e3f3f35e06332373f91cf9f703896cd1c074df6151b0332da1eb8d99556b72e1",
+      "protocol": "mcp/2026-07-28",
+      "resource": {
+        "estate": "example-files",
+        "server": "example-files",
+        "server_version": "1.2.0"
+      },
+      "tool": "delete_user",
+      "tool_digest": "sha256:063526ccf010d503686c9db0a654eadc53a85fd27d1913ddb945472fb1ef5c04",
+      "transport": "stdio"
+    },
+    "agent": {
+      "id": "mcp-client:example-agent",
+      "name": "example-agent",
+      "runtime": "mcp/stdio",
+      "version": "0.4.1"
+    },
+    "invocation": {
+      "chain": [
+        {
+          "actor": "mcp-client:example-agent",
+          "hop": 0
+        }
+      ],
+      "session_id": "ses_fixture",
+      "trigger": "tool_call"
+    },
+    "outcome": {
+      "error_class": "tool_error",
+      "latency_ms": 2,
+      "status": "failed"
+    },
+    "principal": {
+      "type": "system"
+    }
+  },
+  "latency_ms": 2,
+  "note": "MCP reports a tool's own failure inside a successful response. The record says failed.",
+  "protocol": "mcp",
+  "request": {
+    "id": 4,
+    "jsonrpc": "2.0",
+    "method": "tools/call",
+    "params": {
+      "arguments": {
+        "user_id": "u_7781"
+      },
+      "name": "delete_user"
+    }
+  },
+  "response": {
+    "id": 4,
+    "jsonrpc": "2.0",
+    "result": {
+      "content": [
+        {
+          "text": "not permitted",
+          "type": "text"
+        }
+      ],
+      "isError": true
+    }
+  }
+}

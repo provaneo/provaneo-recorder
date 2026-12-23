@@ -1,0 +1,107 @@
+{
+  "context": {
+    "client": {
+      "name": "example-agent",
+      "version": "0.4.1"
+    },
+    "estate": "example-files",
+    "principal": {
+      "type": "system"
+    },
+    "revision": "2026-07-28",
+    "server": {
+      "name": "example-files",
+      "version": "1.2.0"
+    },
+    "session_id": "ses_fixture",
+    "tool_definition": {
+      "description": "Write text to a path.",
+      "inputSchema": {
+        "properties": {
+          "contents": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "contents"
+        ],
+        "type": "object"
+      },
+      "name": "write_file"
+    },
+    "transport": "stdio"
+  },
+  "expected": {
+    "action": {
+      "argument_names": [
+        "contents",
+        "path"
+      ],
+      "params_hash": "sha256:93ec0877d073604923f3f39bae50e27af756211ae07fbe442b4f5fa86cb19818",
+      "params_schema_hash": "sha256:1d60b0dd2b2fe3f29fe7fd1d00abee4a69e7052a082fa1d60194f83da148ffff",
+      "protocol": "mcp/2026-07-28",
+      "resource": {
+        "estate": "example-files",
+        "server": "example-files",
+        "server_version": "1.2.0"
+      },
+      "tool": "write_file",
+      "tool_digest": "sha256:6be41fe60031b327bc7f77c58fe4cfc55b6e26f9b85065a1e0eaf4e5a961b29b",
+      "transport": "stdio"
+    },
+    "agent": {
+      "id": "mcp-client:example-agent",
+      "name": "example-agent",
+      "runtime": "mcp/stdio",
+      "version": "0.4.1"
+    },
+    "invocation": {
+      "chain": [
+        {
+          "actor": "mcp-client:example-agent",
+          "hop": 0
+        }
+      ],
+      "session_id": "ses_fixture",
+      "trigger": "tool_call"
+    },
+    "outcome": {
+      "latency_ms": 7,
+      "status": "succeeded"
+    },
+    "principal": {
+      "type": "system"
+    }
+  },
+  "latency_ms": 7,
+  "note": "The ordinary case: a listed tool, called by an identified agent, which worked.",
+  "protocol": "mcp",
+  "request": {
+    "id": 3,
+    "jsonrpc": "2.0",
+    "method": "tools/call",
+    "params": {
+      "arguments": {
+        "contents": "revenue,41200\n",
+        "path": "/srv/reports/q4.csv"
+      },
+      "name": "write_file"
+    }
+  },
+  "response": {
+    "id": 3,
+    "jsonrpc": "2.0",
+    "result": {
+      "content": [
+        {
+          "text": "written",
+          "type": "text"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1276 @@
+//! `provaneo-recorder` writes a signed receipt for every action an agent takes.
+//!
+//! The tap shape is here first because it is the one a platform team will run without a
+//! meeting: the recorder sits between an MCP client and an MCP server, passes every byte
+//! through unchanged, and writes down what it saw. If the recorder dies, the traffic
+//! does not: the proxy is a copy, not a decision.
+
+use clap::{Parser, Subcommand};
+use recorder_core::adapters::mcp;
+use recorder_core::capture::{Deployment, Entry};
+use recorder_core::chain::Chain;
+use recorder_core::config::{Config, FailMode, Overflow, Shape};
+use recorder_core::record::Decision;
+use recorder_core::record::{hash_of, Observed};
+use recorder_core::spool::Wrote;
+use recorder_core::{sign, time, ulid};
+use recorder_policy::bundle::Bundle;
+use recorder_policy::Engine;
+use recorder_ship::transport::Http;
+use recorder_ship::{Settings, Shipper};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Command as Child, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+mod report;
+mod session;
+use session::Session;
+
+#[derive(Parser)]
+#[command(
+    name = "provaneo-recorder",
+    about = "Record every action an agent takes as a signed receipt.",
+    version
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Load the configuration, state what it chose, and exit.
+    Validate {
+        #[arg(long)]
+        config: PathBuf,
+    },
+    /// Record an MCP session by sitting between the client and the server.
+    Tap {
+        #[arg(long)]
+        config: PathBuf,
+        /// Print the receipts that would be written and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Say nothing for each receipt. A long-running tap should use this: the summary,
+        /// the warnings and anything dropped are still printed.
+        #[arg(long)]
+        quiet: bool,
+        /// The MCP server to run, after `--`.
+        #[arg(last = true, required = true)]
+        upstream: Vec<String>,
+    },
+    /// Record a captured session: traffic another tool observed, one exchange a line.
+    Replay {
+        #[arg(long)]
+        config: PathBuf,
+        /// The capture file: JSON lines, a JSON array, or a single entry.
+        capture: PathBuf,
+        /// Print the receipts that would be written and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Move spooled receipts to the ingest endpoint the configuration names.
+    Ship {
+        #[arg(long)]
+        config: PathBuf,
+        /// Keep shipping at the configured interval instead of making one pass.
+        #[arg(long)]
+        follow: bool,
+    },
+    /// Check a policy bundle, and print the decision it gives for each captured action.
+    ///
+    /// Made to run in the customer's own continuous integration, so that a change to
+    /// their rules is reviewed like a change to their code.
+    Policy {
+        #[arg(long)]
+        bundle: PathBuf,
+        /// A capture file of actions to decide. Omit to check the bundle alone.
+        #[arg(long)]
+        fixtures: Option<PathBuf>,
+        /// The estate to assume for captured actions that do not name one.
+        #[arg(long, default_value = "unknown")]
+        estate: String,
+        /// Decide every captured action this many times and report the latency spread.
+        #[arg(long)]
+        bench: Option<u32>,
+    },
+    /// Make a P-256 tenant key pair.
+    Keygen {
+        #[arg(long, default_value = "keys/tenant")]
+        out: PathBuf,
+    },
+    /// Write a trust-root/v1 document for a key made by keygen.
+    /// Set a folder up to record: a key, a trust root and a configuration, in one step.
+    Init {
+        /// Where to write. The folder is created if it is not there.
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+        /// Your identifier for the estate being recorded, such as `payments-prod`.
+        #[arg(long, default_value = "my-estate")]
+        estate: String,
+        /// Your tenant identifier. It appears in every receipt and in the key id.
+        #[arg(long, default_value = "my-tenant")]
+        tenant: String,
+        /// What happens when policy cannot be evaluated at all: `open` lets the action
+        /// through and says so in the receipt, `closed` refuses it and says so.
+        #[arg(long)]
+        fail_mode: Option<String>,
+        /// What happens when the spool is full: `keep-oldest` loses new receipts,
+        /// `keep-newest` loses old ones, `stop` records nothing further.
+        #[arg(long)]
+        when_full: Option<String>,
+        /// Overwrite files that are already there.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a receipt the way anybody else would: the published reader's own checks.
+    Verify {
+        /// The configuration, used to find the spool and the trust root.
+        #[arg(long, default_value = "recorder.toml")]
+        config: PathBuf,
+        /// A single receipt. Without this, the newest receipt in the spool is checked.
+        receipt: Option<PathBuf>,
+    },
+    TrustRoot {
+        #[arg(long)]
+        public_key: PathBuf,
+        #[arg(long)]
+        key_id: String,
+        #[arg(long)]
+        not_before: String,
+        #[arg(long)]
+        not_after: String,
+        #[arg(long, default_value = "trust-root.json")]
+        out: PathBuf,
+    },
+}
+
+/// A receipt that fails a check is not an error in the tool, so it exits 1, the same as
+/// the published reader. Exit 2 is kept for a tool that could not do its job at all.
+const CHECK_FAILED: &str = "the receipt did not pass every check";
+
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("provaneo-recorder: {message}");
+            if message == CHECK_FAILED {
+                std::process::ExitCode::from(1)
+            } else {
+                std::process::ExitCode::from(2)
+            }
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
+    match Cli::parse().command {
+        Command::Validate { config } => {
+            let config = Config::load(&config)?;
+            println!("configuration is valid.");
+            println!("  shape        {:?}", config.recorder.shape);
+            println!(
+                "  fail mode    {}",
+                match config.fail_mode() {
+                    FailMode::FailOpen =>
+                        "fail_open: policy that cannot be evaluated does not stop the action",
+                    FailMode::FailClosed =>
+                        "fail_closed: policy that cannot be evaluated stops the action",
+                }
+            );
+            println!(
+                "  overflow     {}",
+                match config.overflow() {
+                    Overflow::DropOldest =>
+                        "drop_oldest: the oldest unshipped receipts are lost first",
+                    Overflow::DropNewest =>
+                        "drop_newest: new receipts are lost and the history is kept",
+                    Overflow::Stop =>
+                        "stop: recording stops, and in a mediating shape so does traffic",
+                }
+            );
+            println!("  key          {}", config.key_id());
+            println!("  spool        {}", config.spool.path.display());
+            println!("  estate       {}", config.recorder.estate);
+            Ok(())
+        }
+        Command::Keygen { out } => {
+            let (private, public) = sign::keygen()?;
+            if let Some(dir) = out.parent() {
+                if !dir.as_os_str().is_empty() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+            }
+            let private_path = out.with_extension("private");
+            let public_path = out.with_extension("public.json");
+            std::fs::write(&private_path, format!("{private}\n")).map_err(|e| e.to_string())?;
+            std::fs::write(
+                &public_path,
+                serde_json::to_string_pretty(&public).map_err(|e| e.to_string())? + "\n",
+            )
+            .map_err(|e| e.to_string())?;
+            eprintln!(
+                "wrote {} and {}",
+                private_path.display(),
+                public_path.display()
+            );
+            Ok(())
+        }
+        Command::Init {
+            dir,
+            estate,
+            tenant,
+            fail_mode,
+            when_full,
+            force,
+        } => init(&dir, &estate, &tenant, fail_mode, when_full, force),
+        Command::Verify { config, receipt } => verify_cmd(&config, receipt.as_deref()),
+        Command::TrustRoot {
+            public_key,
+            key_id,
+            not_before,
+            not_after,
+            out,
+        } => {
+            let text = std::fs::read_to_string(&public_key)
+                .map_err(|e| format!("{}: {e}", public_key.display()))?;
+            let jwk: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            let tenant = key_id
+                .split('/')
+                .next()
+                .ok_or("key_id is <tenant_id>/<epoch>")?;
+            let root = json!({
+                "schema": "trust-root/v1",
+                "issued_at": time::now(),
+                "keys": [{
+                    "key_id": key_id,
+                    "tenant_id": tenant,
+                    "alg": receipt_core::keys::ALG,
+                    "not_before": not_before,
+                    "not_after": not_after,
+                    "public_key": jwk,
+                }],
+                "logs": [],
+            });
+            std::fs::write(
+                &out,
+                serde_json::to_string_pretty(&root).map_err(|e| e.to_string())? + "\n",
+            )
+            .map_err(|e| format!("{}: {e}", out.display()))?;
+            eprintln!("wrote {}", out.display());
+            Ok(())
+        }
+        Command::Tap {
+            config,
+            dry_run,
+            quiet,
+            upstream,
+        } => tap(Config::load(&config)?, dry_run, quiet, upstream),
+        Command::Ship { config, follow } => ship(Config::load(&config)?, follow),
+        Command::Policy {
+            bundle,
+            fixtures,
+            estate,
+            bench,
+        } => policy_harness(&bundle, fixtures.as_deref(), &estate, bench),
+        Command::Replay {
+            config,
+            capture,
+            dry_run,
+        } => replay(Config::load(&config)?, &capture, dry_run),
+    }
+}
+
+/// Records traffic that something else observed. The adapters are pure functions, so a
+/// capture replayed here produces the same record the recorder would have written at the
+/// time, which is what makes a customer's captured problem reproducible on our side.
+fn replay(config: Config, capture: &std::path::Path, dry_run: bool) -> Result<(), String> {
+    let text =
+        std::fs::read_to_string(capture).map_err(|e| format!("{}: {e}", capture.display()))?;
+    let entries = parse_capture(&text)?;
+    if entries.is_empty() {
+        return Err(format!("{}: no entries", capture.display()));
+    }
+
+    let (engine, fallback) = engine_for(&config)?;
+    let mut chain = Chain::open(&config)?;
+    let principal = principal(&config);
+    let deployment = Deployment {
+        principal: &principal,
+        estate: &config.recorder.estate,
+    };
+
+    let mut dropped = 0u64;
+    let mut missing: Option<(u64, u64)> = None;
+    for (n, entry) in entries.iter().enumerate() {
+        let observed = match entry.observe(&deployment) {
+            Ok(observed) => observed,
+            Err(e) => {
+                // An exchange no adapter records is session traffic, not a failure.
+                eprintln!("provaneo-recorder: entry {}: {e}", n + 1);
+                continue;
+            }
+        };
+        let decision = decide(engine.as_ref(), fallback.as_ref(), &observed);
+        if dry_run {
+            eprintln!(
+                "{}",
+                serde_json::to_string_pretty(&chain.preview(&observed, decision.as_ref()))
+                    .expect("a receipt serialises")
+            );
+            continue;
+        }
+        let recorded = chain.record(&observed, decision.as_ref())?;
+        // What the spool did, not what we asked it to do. Counting a dropped receipt as
+        // written would be this product telling the exact lie it exists to prevent.
+        match recorded.wrote {
+            Wrote::Appended => eprintln!(
+                "provaneo-recorder: receipt {} sequence {} {}",
+                recorded.receipt["receipt_id"].as_str().unwrap_or("?"),
+                recorded.sequence,
+                recorded.digest
+            ),
+            Wrote::Dropped(policy) => {
+                dropped += 1;
+                missing = Some(match missing {
+                    None => (recorded.sequence, recorded.sequence),
+                    Some((first, last)) => {
+                        (first.min(recorded.sequence), last.max(recorded.sequence))
+                    }
+                });
+                eprintln!(
+                    "provaneo-recorder: spool full. The receipt at sequence {} was dropped, \
+                     because you chose {}, so it is missing from the spool.",
+                    recorded.sequence,
+                    chosen(policy)
+                );
+            }
+        }
+    }
+    if !dry_run {
+        eprintln!(
+            "provaneo-recorder: {} receipt{} written and {} dropped, from {} entries, head {}",
+            chain.spool().written(),
+            plural(chain.spool().written()),
+            chain.spool().dropped(),
+            entries.len(),
+            chain.head()
+        );
+        if let Some((first, last)) = missing {
+            report_missing(first, last, dropped);
+        }
+        if dropped > 0 && chain.spool().stopped() {
+            eprintln!(
+                "provaneo-recorder: the spool reached its cap and overflow is `stop`, so \
+                 recording stopped before the capture was finished."
+            );
+        }
+    }
+    Ok(())
+}
+
+/// One entry a line, a JSON array of entries, or a single entry. All three turn up: the
+/// first from a proxy, the second from a test harness, the third from somebody pasting
+/// one exchange into a file to ask what it would have recorded.
+fn parse_capture(text: &str) -> Result<Vec<Entry>, String> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Array(items)) => items
+            .iter()
+            .map(|item| Entry::parse(&item.to_string()))
+            .collect(),
+        Ok(Value::Object(_)) => Ok(vec![Entry::parse(text)?]),
+        _ => text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(Entry::parse)
+            .collect(),
+    }
+}
+
+/// An observation on its way to the chain. The proxy threads hand these over and carry
+/// on; nothing in the path of the traffic waits for a receipt to be written.
+struct Event {
+    context: mcp::Context,
+    request: Value,
+    response: Option<Value>,
+    latency_ms: u64,
+}
+
+/// How many observations may wait to be written. At about 1.5 KB each this is a couple of
+/// megabytes, and it is deep enough to absorb a burst several times the longest pause the
+/// writer takes.
+const QUEUE: usize = 1024;
+
+fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Result<(), String> {
+    if config.recorder.shape != Shape::Tap {
+        return Err(format!(
+            "this configuration is for the {:?} shape, and `tap` runs the tap shape",
+            config.recorder.shape
+        ));
+    }
+
+    let (engine, fallback) = engine_for(&config)?;
+    let mut chain = Chain::open(&config)?;
+    let mut child = Child::new(&upstream[0])
+        .args(&upstream[1..])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| format!("{}: {e}", upstream[0]))?;
+
+    let session = Arc::new(Mutex::new(Session::new(mcp::Context {
+        revision: None,
+        transport: "stdio".into(),
+        session_id: format!("ses_{}", ulid::new(time::now_ms())),
+        client: None,
+        server: None,
+        tool_definition: None,
+        principal: principal(&config),
+        estate: config.recorder.estate.clone(),
+    })));
+
+    // The queue between the hot path and the writer is BOUNDED. Unbounded, a burst that
+    // outruns signing would be absorbed as memory and the recorder would grow without a
+    // ceiling, which is the one thing a component installed beside somebody else's agent
+    // must never do. Full, it behaves as the operator's overflow choice says.
+    let (tx, rx) = sync_channel::<Event>(QUEUE);
+
+    if dry_run {
+        eprintln!("provaneo-recorder: dry run. Receipts are printed and nothing is written.");
+    } else {
+        configuration_receipt(
+            &mut chain,
+            &config,
+            &upstream,
+            engine.as_ref(),
+            fallback.as_ref(),
+        )?;
+    }
+
+    // The writer owns the chain, the key and the spool. It is the only thread that
+    // writes, which is what makes the sequence monotonic without a lock around it.
+    let writer = thread::spawn(move || {
+        let mut gaps = 0u64;
+        let mut missing: Option<(u64, u64)> = None;
+        for event in rx {
+            let pair = mcp::Pair {
+                request: &event.request,
+                response: event.response.as_ref(),
+                latency_ms: Some(event.latency_ms),
+            };
+            let observed = match mcp::observe(&event.context, &pair) {
+                Ok(observed) => observed,
+                Err(e) => {
+                    eprintln!("provaneo-recorder: {e}");
+                    continue;
+                }
+            };
+            let decision = decide(engine.as_ref(), fallback.as_ref(), &observed);
+            if dry_run {
+                // Printed on stderr, never on stdout: in the tap shape stdout belongs to
+                // the protocol, and a recorder that writes into it has broken the thing
+                // it was installed to observe.
+                eprintln!(
+                    "{}",
+                    serde_json::to_string_pretty(&chain.preview(&observed, decision.as_ref()))
+                        .expect("a receipt serialises")
+                );
+                continue;
+            }
+            match chain.record(&observed, decision.as_ref()) {
+                Ok(recorded) => match recorded.wrote {
+                    Wrote::Appended => {
+                        if !quiet {
+                            eprintln!(
+                                "provaneo-recorder: receipt {} sequence {} {}",
+                                recorded.receipt["receipt_id"].as_str().unwrap_or("?"),
+                                recorded.sequence,
+                                recorded.digest
+                            );
+                        }
+                    }
+                    Wrote::Dropped(policy) => {
+                        gaps += 1;
+                        missing = Some(match missing {
+                            None => (recorded.sequence, recorded.sequence),
+                            Some((first, last)) => {
+                                (first.min(recorded.sequence), last.max(recorded.sequence))
+                            }
+                        });
+                        eprintln!(
+                            "provaneo-recorder: spool full. The receipt at sequence {} was \
+                             dropped, because you chose {}, so it is missing from the spool.",
+                            recorded.sequence,
+                            chosen(policy)
+                        );
+                    }
+                },
+                Err(e) => eprintln!("provaneo-recorder: receipt not written: {e}"),
+            }
+        }
+        if let Some((first, last)) = missing {
+            report_missing(first, last, gaps);
+        }
+        chain
+    });
+
+    let mut to_child = child.stdin.take().expect("stdin is piped");
+    let from_child = child.stdout.take().expect("stdout is piped");
+
+    let upstream_session = Arc::clone(&session);
+    let upstream_tx = tx.clone();
+    // Counted and reported, because an observation that never reached the chain spent no
+    // sequence number and so leaves no mark of its own.
+    let behind = Arc::new(AtomicU64::new(0));
+    let stopped = Arc::new(AtomicBool::new(false));
+    let overflow = config.overflow();
+    let behind_count = Arc::clone(&behind);
+    let reader_behind = Arc::clone(&behind);
+    let reader_stopped = Arc::clone(&stopped);
+    let reader = thread::spawn(move || {
+        let mut out = std::io::stdout();
+        for line in BufReader::new(from_child).lines() {
+            let Ok(line) = line else { break };
+            if let Ok(message) = serde_json::from_str::<Value>(&line) {
+                let mut session = upstream_session.lock().expect("session lock");
+                session.learn(&message);
+                if let Some(id) = message.get("id") {
+                    if let Some(pending) = session.take_pending(id) {
+                        if mcp::is_tool_call(&pending.request) {
+                            let tool = pending.request["params"]["name"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_string();
+                            if !reader_stopped.load(Ordering::Relaxed) {
+                                let event = Event {
+                                    context: session.context_for(&tool),
+                                    request: pending.request,
+                                    response: Some(message.clone()),
+                                    latency_ms: time::now_ms().saturating_sub(pending.at_ms),
+                                };
+                                // try_send, never send: blocking here would make recording
+                                // slow the action, which the product promises it never does.
+                                if let Err(TrySendError::Full(_)) = upstream_tx.try_send(event) {
+                                    let n = reader_behind.fetch_add(1, Ordering::Relaxed) + 1;
+                                    if overflow == Overflow::Stop {
+                                        reader_stopped.store(true, Ordering::Relaxed);
+                                        eprintln!(
+                                            "provaneo-recorder: the writer cannot keep up and \
+                                             overflow is `stop`, so recording has stopped. \
+                                             Traffic is still being forwarded untouched."
+                                        );
+                                    } else if n == 1 {
+                                        eprintln!(
+                                            "provaneo-recorder: the writer cannot keep up. \
+                                             Observations are being dropped before they reach \
+                                             the chain, so they leave no sequence number \
+                                             behind. This is what anchoring exists for."
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if writeln!(out, "{line}").is_err() || out.flush().is_err() {
+                break;
+            }
+        }
+    });
+
+    for line in BufReader::new(std::io::stdin()).lines() {
+        let Ok(line) = line else { break };
+        if let Ok(message) = serde_json::from_str::<Value>(&line) {
+            let mut session = session.lock().expect("session lock");
+            session.learn_request(&message);
+            session.note_request(&message, time::now_ms());
+        }
+        if writeln!(to_child, "{line}").is_err() || to_child.flush().is_err() {
+            break;
+        }
+    }
+
+    // The client has gone. Close the server's input, let it finish, then account for
+    // every call that never came back: those are receipts with an unknown outcome, not
+    // receipts we decline to write.
+    drop(to_child);
+    let _ = reader.join();
+    let _ = child.wait();
+    unanswered(&session, &tx);
+    drop(tx);
+    let chain = writer.join().map_err(|_| "the writer thread failed")?;
+
+    if !dry_run {
+        eprintln!(
+            "provaneo-recorder: {} receipt{} written, {} dropped, head {}",
+            chain.spool().written(),
+            plural(chain.spool().written()),
+            chain.spool().dropped(),
+            chain.head()
+        );
+        let behind = behind_count.load(Ordering::Relaxed);
+        if behind > 0 {
+            eprintln!(
+                "provaneo-recorder: {behind} observation(s) never reached the chain, because \
+                 the writer could not keep up. They hold no sequence number, so the chain \
+                 cannot show them."
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Two questions have no default anywhere in this product, because both decide what happens
+/// to somebody else's traffic and somebody else's evidence. `init` asks them in plain words
+/// and refuses to guess.
+fn init(
+    dir: &std::path::Path,
+    estate: &str,
+    tenant: &str,
+    fail_mode: Option<String>,
+    when_full: Option<String>,
+    force: bool,
+) -> Result<(), String> {
+    let (Some(fail_mode), Some(when_full)) = (fail_mode, when_full) else {
+        eprintln!(
+            "Two choices are yours to make, and the recorder will not make them for you.\n\
+             \n\
+             1. What happens when your rules cannot be evaluated at all?\n\
+             \x20  --fail-mode open     the action goes ahead and the receipt says the rules\n\
+             \x20                       were not evaluated. Nothing is ever blocked.\n\
+             \x20  --fail-mode closed   the action is refused and the receipt says why. Only a\n\
+             \x20                       shape that stands in the path can do this.\n\
+             \n\
+             2. What happens when the spool fills up?\n\
+             \x20  --when-full keep-oldest  new receipts are lost and the history is kept.\n\
+             \x20  --when-full keep-newest  old receipts are lost and recording continues.\n\
+             \x20  --when-full stop         nothing further is recorded. Traffic is untouched.\n\
+             \n\
+             If you are trying this out, this is the usual pair:\n\
+             \x20  provaneo-recorder init --fail-mode open --when-full keep-oldest\n"
+        );
+        return Err("both choices are needed".into());
+    };
+
+    let fail_mode = match fail_mode.as_str() {
+        "open" => "fail_open",
+        "closed" => "fail_closed",
+        other => return Err(format!("--fail-mode is open or closed, not `{other}`")),
+    };
+    let overflow = match when_full.as_str() {
+        "keep-oldest" => "drop_newest",
+        "keep-newest" => "drop_oldest",
+        "stop" => "stop",
+        other => {
+            return Err(format!(
+                "--when-full is keep-oldest, keep-newest or stop, not `{other}`"
+            ))
+        }
+    };
+
+    std::fs::create_dir_all(dir.join("keys")).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let config_path = dir.join("recorder.toml");
+    let key_path = dir.join("keys").join("tenant.private");
+    let root_path = dir.join("trust-root.json");
+    for path in [&config_path, &key_path, &root_path] {
+        if path.exists() && !force {
+            return Err(format!(
+                "{} is already here. Pass --force to overwrite it.",
+                path.display()
+            ));
+        }
+    }
+
+    let epoch = time::now()[..7].to_string();
+    let (private, public) = sign::keygen()?;
+    std::fs::write(&key_path, &private).map_err(|e| format!("{}: {e}", key_path.display()))?;
+    let public_path = dir.join("keys").join("tenant.public.json");
+    std::fs::write(
+        &public_path,
+        serde_json::to_string_pretty(&public).map_err(|e| e.to_string())? + "\n",
+    )
+    .map_err(|e| format!("{}: {e}", public_path.display()))?;
+
+    // A trust root for one tenant and one epoch. A reader needs it to check a signature,
+    // and it holds public keys only, so it is the file you hand to anybody.
+    let (not_before, not_after) = epoch_window(&epoch);
+    let root = json!({
+        "schema": "trust-root/v1",
+        "issued_at": time::now(),
+        "keys": [{
+            "key_id": format!("{tenant}/{epoch}"),
+            "tenant_id": tenant,
+            "alg": receipt_core::keys::ALG,
+            "not_before": not_before,
+            "not_after": not_after,
+            "public_key": public,
+        }],
+        "logs": [],
+    });
+    std::fs::write(
+        &root_path,
+        serde_json::to_string_pretty(&root).map_err(|e| e.to_string())? + "\n",
+    )
+    .map_err(|e| format!("{}: {e}", root_path.display()))?;
+
+    let config = format!(
+        r#"schema = "recorder/v1"
+
+[recorder]
+# tap stands beside the traffic and never in its path.
+shape = "tap"
+estate = "{estate}"
+# Chosen by you with --fail-mode. There is no default for this anywhere.
+fail_mode = "{fail_mode}"
+
+[tenant]
+id = "{tenant}"
+epoch = "{epoch}"
+private_key = "keys/tenant.private"
+trust_root = "trust-root.json"
+
+[spool]
+path = "receipts.jsonl"
+max_bytes = 67108864
+# Chosen by you with --when-full. There is no default for this either.
+overflow = "{overflow}"
+"#
+    );
+    std::fs::write(&config_path, config).map_err(|e| format!("{}: {e}", config_path.display()))?;
+
+    eprintln!("Ready. In {}:", dir.display());
+    eprintln!("  recorder.toml        what you chose");
+    eprintln!("  keys/tenant.private  the signing key. Nobody else needs this file");
+    eprintln!("  trust-root.json      the public half. Hand this to anybody checking a receipt");
+    eprintln!();
+    eprintln!("Put the recorder in front of the tool server your agent calls:");
+    eprintln!("  provaneo-recorder tap --config recorder.toml -- <your server command>");
+    eprintln!("Then read the receipt it wrote:");
+    eprintln!("  provaneo-recorder verify");
+    Ok(())
+}
+
+/// The epoch names the month the key was made in. Its validity window runs from the start
+/// of that month to a year later, because the checker requires a receipt's issued_at to
+/// fall inside the window of the epoch that signed it: a window of one calendar month
+/// would mean every receipt written after the month turned failed its own check, which
+/// looks like tampering and is not. Rotation is a new epoch and a new key, and receipts
+/// signed under an earlier epoch stay checkable because the trust root keeps it.
+fn epoch_window(epoch: &str) -> (String, String) {
+    let (year, month) = epoch.split_once('-').unwrap_or(("2026", "12"));
+    let year: i64 = year.parse().unwrap_or(2026);
+    let month: i64 = month.parse().unwrap_or(12);
+    (
+        format!("{year:04}-{month:02}-01T00:00:00Z"),
+        format!("{:04}-{month:02}-01T00:00:00Z", year + 1),
+    )
+}
+
+/// Checks a receipt with the same code the published reader uses, so the answer here and
+/// the answer anybody else gets are the same answer.
+fn verify_cmd(
+    config_path: &std::path::Path,
+    receipt: Option<&std::path::Path>,
+) -> Result<(), String> {
+    let config = Config::load(config_path)?;
+    let spool = config.spool.path.clone();
+    let root_path = config.tenant.trust_root.clone().unwrap_or_else(|| {
+        config_path
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .join("trust-root.json")
+    });
+
+    let segment = read_segment(&spool)?;
+    if segment.is_empty() {
+        return Err(format!(
+            "{}: no receipts yet. Record something first.",
+            spool.display()
+        ));
+    }
+    let one = match receipt {
+        Some(path) => {
+            let text =
+                std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            receipt_core::receipt::Receipt::from_json(&text)
+                .map_err(|e| format!("{}: {e}", path.display()))?
+        }
+        None => segment.last().expect("not empty").clone(),
+    };
+
+    let trust_root = match std::fs::read_to_string(&root_path) {
+        Ok(text) => Some(
+            receipt_core::keys::TrustRoot::from_json(&text)
+                .map_err(|e| format!("{}: {e}", root_path.display()))?,
+        ),
+        Err(_) => {
+            eprintln!(
+                "provaneo-recorder: no trust root at {}, so the signature cannot be checked.",
+                root_path.display()
+            );
+            None
+        }
+    };
+
+    let report = receipt_core::verify::verify(&receipt_core::verify::Inputs {
+        receipt: &one,
+        trust_root: trust_root.as_ref(),
+        segment: Some(&segment),
+        checkpoint: None,
+    });
+    report::print(&report);
+    if report.passed() {
+        Ok(())
+    } else {
+        Err(CHECK_FAILED.into())
+    }
+}
+
+fn read_segment(path: &std::path::Path) -> Result<Vec<receipt_core::receipt::Receipt>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            receipt_core::receipt::Receipt::from_json(line)
+                .map_err(|e| format!("{}: {e}", path.display()))
+        })
+        .collect()
+}
+
+/// A gap is said the same way the reader says it, because a person meets both and a
+/// difference in wording between the two makes them doubt both. The reader names the
+/// sequence numbers that are missing from a segment; so does this.
+/// Plain English in the places an operator reads, including when the number is one.
+fn plural(n: u64) -> &'static str {
+    if n == 1 {
+        ""
+    } else {
+        "s"
+    }
+}
+
+/// The operator chose with `--when-full`, so the summary says it back in their words
+/// rather than in the name the code uses for it.
+fn chosen(policy: Overflow) -> &'static str {
+    match policy {
+        Overflow::DropNewest => "keep-oldest",
+        Overflow::DropOldest => "keep-newest",
+        Overflow::Stop => "stop",
+    }
+}
+
+fn report_missing(first: u64, last: u64, count: u64) {
+    if first == last {
+        eprintln!(
+            "provaneo-recorder: 1 receipt is missing from the spool, at sequence {first}. A \
+             reader checking this chain will report it as missing."
+        );
+    } else {
+        eprintln!(
+            "provaneo-recorder: {count} receipts are missing from the spool, between sequence \
+             {first} and sequence {last}. A reader checking this chain will report them as \
+             missing."
+        );
+    }
+}
+
+/// A call with no response is recorded with `unknown`, because the alternative is a
+/// silent hole in the record of a session that was interrupted, which is exactly the
+/// session somebody will want to read.
+fn unanswered(session: &Arc<Mutex<Session>>, tx: &SyncSender<Event>) {
+    let mut session = session.lock().expect("session lock");
+    for pending in session.drain_pending() {
+        if mcp::is_tool_call(&pending.request) {
+            let tool = pending.request["params"]["name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let _ = tx.send(Event {
+                context: session.context_for(&tool),
+                request: pending.request,
+                response: None,
+                latency_ms: time::now_ms().saturating_sub(pending.at_ms),
+            });
+        }
+    }
+}
+
+fn principal(config: &Config) -> Value {
+    let mut principal = serde_json::Map::new();
+    principal.insert("type".into(), json!(config.principal.kind));
+    if let Some(subject) = &config.principal.subject {
+        principal.insert("subject".into(), json!(subject));
+    }
+    if let Some(idp) = &config.principal.idp {
+        principal.insert("idp".into(), json!(idp));
+    }
+    if let Some(delegation) = &config.principal.delegation_id {
+        principal.insert("delegation_id".into(), json!(delegation));
+    }
+    Value::Object(principal)
+}
+
+/// The first receipt of a run records the choices the operator made, because a dropped
+/// receipt is a gap in evidence and the reader of that gap is entitled to know it was
+/// chosen rather than suffered.
+fn configuration_receipt(
+    chain: &mut Chain,
+    config: &Config,
+    upstream: &[String],
+    engine: Option<&Engine>,
+    fallback: Option<&Decision>,
+) -> Result<(), String> {
+    let settings = json!({
+        "shape": format!("{:?}", config.recorder.shape).to_lowercase(),
+        "fail_mode": format!("{:?}", config.fail_mode()).to_lowercase(),
+        "overflow": format!("{:?}", config.overflow()).to_lowercase(),
+        "spool_max_bytes": config.spool.max_bytes,
+        "policy_mode": format!("{:?}", config.policy.mode).to_lowercase(),
+        "upstream_argv_hash": hash_of(&json!(upstream)),
+    });
+    let observed = Observed {
+        action: json!({
+            "protocol": "provaneo.recorder/v1",
+            "transport": "local",
+            "tool": "configuration",
+            "params_hash": hash_of(&settings),
+            "selectors": settings,
+        }),
+        principal: principal(config),
+        agent: json!({
+            "id": "provaneo-recorder",
+            "name": "provaneo-recorder",
+            "version": env!("CARGO_PKG_VERSION"),
+            "runtime": "native",
+        }),
+        invocation: json!({ "trigger": "startup" }),
+        outcome: json!({ "status": "succeeded" }),
+    };
+    // The recorder's own startup is not traffic the customer wrote rules about, and
+    // running their rules over it would put words in their mouth.
+    let decision = undecided(engine, fallback, "not_a_protocol_action");
+    let recorded = chain.record(&observed, decision.as_ref())?;
+    eprintln!(
+        "provaneo-recorder: configuration receipt {} at sequence {}",
+        recorded.receipt["receipt_id"].as_str().unwrap_or("?"),
+        recorded.sequence
+    );
+    Ok(())
+}
+
+/// Loads the bundle a configuration names, if it names one.
+///
+/// In enforced mode a bundle that will not load is a refusal to start: starting would
+/// mean an implicit allow, and this product does not have one. In observed mode the
+/// recorder starts and every receipt records `not_evaluated` with the reason, because a
+/// recorder that stops recording when the rules are broken has lost the evidence as
+/// well as the rules.
+fn engine_for(config: &Config) -> Result<(Option<Engine>, Option<Decision>), String> {
+    let Some(path) = &config.policy.bundle else {
+        return Ok((None, None));
+    };
+    match Bundle::load(path) {
+        Ok(bundle) => {
+            let problems = bundle.validate();
+            if !problems.is_empty() {
+                let report = problems.join("\n  ");
+                if config.policy.mode == recorder_core::config::PolicyMode::Enforced {
+                    return Err(format!(
+                        "{}: the bundle does not validate against its own schema:\n  {report}",
+                        path.display()
+                    ));
+                }
+                eprintln!(
+                    "provaneo-recorder: {}: the bundle does not validate against its own \
+                     schema:\n  {report}",
+                    path.display()
+                );
+            }
+            eprintln!(
+                "provaneo-recorder: bundle {} version {} loaded, {} policies, {}",
+                bundle.id,
+                bundle.version,
+                bundle.policy_count(),
+                bundle.digest
+            );
+            Ok((Some(Engine::new(bundle)), None))
+        }
+        Err(e) if config.policy.mode == recorder_core::config::PolicyMode::Enforced => Err(
+            format!("{e}\nEnforced mode cannot start without its rules."),
+        ),
+        Err(e) => {
+            eprintln!("provaneo-recorder: {e}");
+            eprintln!(
+                "provaneo-recorder: recording continues in observed mode and every receipt \
+                 will say the rules could not be read."
+            );
+            Ok((
+                None,
+                Some(Decision {
+                    decision: "not_evaluated".into(),
+                    reason: Some("bundle_unreadable".into()),
+                    bundle_id: String::new(),
+                    bundle_digest: String::new(),
+                    bundle_version: String::new(),
+                    matched: Vec::new(),
+                    engine: recorder_policy::engine_version(),
+                    evaluated_in_us: 0,
+                    obligations: Vec::new(),
+                }),
+            ))
+        }
+    }
+}
+
+/// The test harness: a bundle, a set of captured actions, and the decision each one
+/// gets. Deterministic, so a continuous integration job can diff this output and a
+/// reviewer can see what a rule change did before it reaches anybody's traffic.
+fn policy_harness(
+    bundle_path: &std::path::Path,
+    fixtures: Option<&std::path::Path>,
+    estate: &str,
+    bench: Option<u32>,
+) -> Result<(), String> {
+    let bundle = Bundle::load(bundle_path)?;
+    println!("bundle    {} version {}", bundle.id, bundle.version);
+    println!("digest    {}", bundle.digest);
+    println!("policies  {}", bundle.policy_count());
+    println!(
+        "default   {}",
+        match bundle.default {
+            recorder_policy::bundle::Default_::Deny => "deny: an action no rule matched is refused",
+            recorder_policy::bundle::Default_::NotEvaluated =>
+                "not_evaluated: an action no rule matched is recorded as undecided",
+        }
+    );
+    let problems = bundle.validate();
+    if problems.is_empty() {
+        println!("schema    the rules validate against the bundle's own schema");
+    } else {
+        println!("schema    {} problem(s)", problems.len());
+        for problem in &problems {
+            println!("          {problem}");
+        }
+    }
+
+    let Some(fixtures) = fixtures else {
+        return Ok(());
+    };
+    let text =
+        std::fs::read_to_string(fixtures).map_err(|e| format!("{}: {e}", fixtures.display()))?;
+    let entries = parse_capture(&text)?;
+    let engine = Engine::new(bundle);
+    let fallback = json!({ "type": "system" });
+
+    println!();
+    println!("{:<34}{:<24}MATCHED", "ACTION", "DECISION");
+    for (n, entry) in entries.iter().enumerate() {
+        let observed = match entry.observe(&Deployment {
+            principal: &fallback,
+            estate,
+        }) {
+            Ok(observed) => observed,
+            Err(e) => {
+                println!(
+                    "{:<34}{:<24}{e}",
+                    format!("entry {}", n + 1),
+                    "not an action"
+                );
+                continue;
+            }
+        };
+        let decision = engine.evaluate(&observed);
+        let tool = observed.action["tool"].as_str().unwrap_or("?").to_string();
+        let matched = if decision.matched.is_empty() {
+            decision.reason.clone().unwrap_or_else(|| "none".into())
+        } else {
+            decision.matched.join(", ")
+        };
+        let obligations = if decision.obligations.is_empty() {
+            String::new()
+        } else {
+            format!("  obligations: {}", decision.obligations.join(", "))
+        };
+        println!(
+            "{:<34}{:<24}{matched}{obligations}",
+            truncate(&tool, 32),
+            decision.decision
+        );
+    }
+    if let Some(rounds) = bench {
+        benchmark(&engine, &entries, estate, rounds)?;
+    }
+
+    println!();
+    println!(
+        "Decisions are the bundle's, evaluated by {}. This output states what the rules \
+         returned, not whether any action was a good idea.",
+        recorder_policy::engine_version()
+    );
+    Ok(())
+}
+
+/// The number a platform engineer asks for before they will put anything in their path.
+/// Measured here, in the repository, on their hardware, over their own bundle.
+fn benchmark(engine: &Engine, entries: &[Entry], estate: &str, rounds: u32) -> Result<(), String> {
+    let fallback = json!({ "type": "system" });
+    let observed: Vec<recorder_core::Observed> = entries
+        .iter()
+        .filter_map(|entry| {
+            entry
+                .observe(&Deployment {
+                    principal: &fallback,
+                    estate,
+                })
+                .ok()
+        })
+        .collect();
+    if observed.is_empty() {
+        return Err("no actions to measure".into());
+    }
+
+    // One pass that is thrown away, so the figures are not the cost of warming caches.
+    for action in &observed {
+        engine.evaluate(action);
+    }
+
+    let mut timings: Vec<u64> = Vec::with_capacity(rounds as usize * observed.len());
+    for _ in 0..rounds {
+        for action in &observed {
+            let started = std::time::Instant::now();
+            engine.evaluate(action);
+            timings.push(started.elapsed().as_nanos() as u64);
+        }
+    }
+    timings.sort_unstable();
+
+    let at = |q: f64| timings[((timings.len() as f64 * q) as usize).min(timings.len() - 1)];
+    println!();
+    println!(
+        "{} decisions over {} policies, in microseconds:",
+        timings.len(),
+        engine.bundle().policy_count()
+    );
+    println!("  median  {:.1}", at(0.50) as f64 / 1000.0);
+    println!("  p95     {:.1}", at(0.95) as f64 / 1000.0);
+    println!("  p99     {:.1}", at(0.99) as f64 / 1000.0);
+    println!(
+        "  slowest {:.1}",
+        timings[timings.len() - 1] as f64 / 1000.0
+    );
+    Ok(())
+}
+
+fn truncate(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        text.to_string()
+    } else {
+        text.chars().take(width - 1).chain("…".chars()).collect()
+    }
+}
+
+/// The decision for one observed action: the engine's where there is one, and otherwise
+/// the standing reason why there is not.
+fn decide(
+    engine: Option<&Engine>,
+    fallback: Option<&Decision>,
+    observed: &recorder_core::Observed,
+) -> Option<Decision> {
+    match engine {
+        Some(engine) => Some(engine.evaluate(observed)),
+        None => fallback.cloned(),
+    }
+}
+
+/// A record that was deliberately not put to the rules, with the bundle still named so
+/// that a reader can see which rules were loaded at the time.
+fn undecided(
+    engine: Option<&Engine>,
+    fallback: Option<&Decision>,
+    reason: &str,
+) -> Option<Decision> {
+    match engine {
+        Some(engine) => Some(Decision {
+            decision: "not_evaluated".into(),
+            reason: Some(reason.to_string()),
+            bundle_id: engine.bundle().id.clone(),
+            bundle_digest: engine.bundle().digest.clone(),
+            bundle_version: engine.bundle().version.clone(),
+            matched: Vec::new(),
+            engine: recorder_policy::engine_version(),
+            evaluated_in_us: 0,
+            obligations: Vec::new(),
+        }),
+        None => fallback.cloned(),
+    }
+}
+
+/// One pass over the spool, or a pass every interval until the process is stopped.
+fn ship(config: Config, follow: bool) -> Result<(), String> {
+    let settings = ship_settings(&config)?;
+    let interval =
+        std::time::Duration::from_millis(config.ship.as_ref().expect("checked above").interval_ms);
+    let timeout = config.ship.as_ref().expect("checked above").timeout_ms;
+    let mut shipper = Shipper::new(
+        settings,
+        &config.spool.path,
+        Http {
+            timeout_ms: timeout,
+        },
+    )?;
+
+    loop {
+        let pass = shipper.ship(&mut |wait| std::thread::sleep(wait))?;
+        if pass.receipts > 0 || pass.duplicates > 0 {
+            eprintln!(
+                "provaneo-recorder: shipped {} receipt{} in {} batch{}, {} already held by \
+                 ingest. {} shipped in total.",
+                pass.receipts,
+                plural(pass.receipts),
+                pass.batches,
+                if pass.batches == 1 { "" } else { "es" },
+                pass.duplicates,
+                shipper.cursor().shipped
+            );
+        }
+        if pass.refused {
+            return Err("ingest refused a batch. Nothing was discarded.".into());
+        }
+        if !follow {
+            if pass.receipts == 0 && pass.duplicates == 0 {
+                eprintln!(
+                    "provaneo-recorder: nothing to ship. {} receipts shipped in total.",
+                    shipper.cursor().shipped
+                );
+            }
+            return Ok(());
+        }
+        std::thread::sleep(interval);
+    }
+}
+
+fn ship_settings(config: &Config) -> Result<Settings, String> {
+    let ship = config.ship.as_ref().ok_or(
+        "this configuration has no [ship] section, so receipts stay on this machine. \
+         Add one to ship them.",
+    )?;
+    Ok(Settings {
+        endpoint: ship.endpoint.clone(),
+        token_file: ship.token_file.clone(),
+        batch_max_receipts: ship.batch_max_receipts,
+        batch_max_bytes: ship.batch_max_bytes,
+        backoff_initial_ms: ship.backoff_initial_ms,
+        backoff_max_ms: ship.backoff_max_ms,
+    })
+}

@@ -1,0 +1,35 @@
+// The entity model a rule can see.
+//
+// Every attribute here is something a receipt records, which is the point: anything a
+// policy can read is something the record will show an auditor afterwards. No parameter
+// value appears, because no parameter value leaves the recorder.
+
+entity Principal = {
+  "type": String,
+  "idp"?: String,
+  "delegation_id"?: String,
+};
+
+entity Agent = {
+  "name": String,
+  "version"?: String,
+  "runtime"?: String,
+};
+
+entity Tool = {
+  "name": String,
+  "estate": String,
+  "protocol"?: String,
+  "transport"?: String,
+  "tool_digest"?: String,
+  "server"?: String,
+};
+
+action "call" appliesTo {
+  principal: [Principal],
+  resource: [Tool],
+  context: {
+    "agent": Agent,
+    "selectors": Set<String>,
+  }
+};

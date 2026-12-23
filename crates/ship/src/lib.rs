@@ -1,0 +1,367 @@
+//! The shipper: it moves spooled receipts to wherever the tenant's ledger lives, and it
+//! is allowed to be slow, interrupted or offline for a week without anything being lost.
+//!
+//! Four properties, and each one is a promise in the specification rather than a
+//! preference:
+//!
+//! 1. Delivery is at-least-once. A batch that might have arrived is sent again, and the
+//!    receiving side deduplicates by `receipt_id`. The alternative, at-most-once, loses
+//!    evidence exactly when the network is worst, which is exactly when something
+//!    interesting is happening.
+//! 2. The cursor advances only after the far side has said yes. A crash between the two
+//!    costs a repeated batch, never a skipped one.
+//! 3. Retries back off exponentially with full jitter, so a thousand recorders coming
+//!    back after an outage do not arrive together.
+//! 4. Nothing here can lose a receipt on its own. The only thing that discards a receipt
+//!    is the operator's spool overflow policy, and that is recorded.
+
+pub mod cursor;
+pub mod transport;
+
+use cursor::Cursor;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use transport::{Outcome, Transport};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    pub endpoint: String,
+    /// A file holding the current bearer token. It is read before every attempt, so a
+    /// rotated token is picked up without a restart and a short-lived token is the
+    /// normal case rather than an upgrade.
+    pub token_file: Option<PathBuf>,
+    pub batch_max_receipts: usize,
+    pub batch_max_bytes: usize,
+    pub backoff_initial_ms: u64,
+    pub backoff_max_ms: u64,
+}
+
+impl Settings {
+    pub fn backoff(&self, attempt: u32) -> Duration {
+        // Full jitter: a uniform draw from zero to the current ceiling. Equal-interval
+        // retries from many recorders rebuild the outage they are waiting out.
+        let ceiling = self
+            .backoff_initial_ms
+            .saturating_mul(1u64 << attempt.min(16))
+            .min(self.backoff_max_ms);
+        Duration::from_millis(jitter(ceiling))
+    }
+}
+
+fn jitter(ceiling: u64) -> u64 {
+    if ceiling == 0 {
+        return 0;
+    }
+    let mut bytes = [0u8; 8];
+    getrandom(&mut bytes);
+    u64::from_le_bytes(bytes) % (ceiling + 1)
+}
+
+fn getrandom(bytes: &mut [u8; 8]) {
+    // One syscall, no crate: the shipper needs jitter, not a random number generator.
+    use std::io::Read;
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        let _ = f.read_exact(bytes);
+    }
+}
+
+/// What one pass over the spool did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Pass {
+    pub batches: u64,
+    pub receipts: u64,
+    pub duplicates: u64,
+    pub attempts: u64,
+    /// True when the far side refused in a way that retrying will not fix.
+    pub refused: bool,
+}
+
+pub struct Shipper<T: Transport> {
+    settings: Settings,
+    spool: PathBuf,
+    cursor: Cursor,
+    transport: T,
+}
+
+impl<T: Transport> Shipper<T> {
+    pub fn new(settings: Settings, spool: &Path, transport: T) -> Result<Self, String> {
+        let cursor = Cursor::load(&cursor_path(spool))?;
+        Ok(Self {
+            settings,
+            spool: spool.to_path_buf(),
+            cursor,
+            transport,
+        })
+    }
+
+    pub fn cursor(&self) -> &Cursor {
+        &self.cursor
+    }
+
+    /// Ships everything currently spooled, retrying a batch until it is accepted or
+    /// refused for a reason retrying cannot fix.
+    ///
+    /// `sleep` is passed in rather than called, so a test can run a week of backoff in a
+    /// millisecond and still exercise the same code.
+    pub fn ship(&mut self, sleep: &mut dyn FnMut(Duration)) -> Result<Pass, String> {
+        let mut pass = Pass::default();
+        loop {
+            let batch = self.next_batch()?;
+            if batch.lines.is_empty() {
+                return Ok(pass);
+            }
+
+            let mut attempt = 0u32;
+            loop {
+                pass.attempts += 1;
+                let token = self.token()?;
+                match self
+                    .transport
+                    .send(&self.settings.endpoint, token.as_deref(), &batch.lines)
+                {
+                    Outcome::Accepted {
+                        accepted,
+                        duplicates,
+                    } => {
+                        // Only now. A crash before this line costs a repeated batch; a
+                        // cursor advanced before the answer would cost the evidence.
+                        self.cursor
+                            .advance(batch.end_offset, batch.lines.len() as u64);
+                        self.cursor.save(&cursor_path(&self.spool))?;
+                        pass.batches += 1;
+                        pass.receipts += accepted as u64;
+                        pass.duplicates += duplicates as u64;
+                        break;
+                    }
+                    Outcome::Retry(reason) => {
+                        let wait = self.settings.backoff(attempt);
+                        eprintln!(
+                            "provaneo-recorder: ingest unavailable ({reason}). {} receipt{} \
+                             still spooled, retrying in {} ms.",
+                            batch.lines.len(),
+                            if batch.lines.len() == 1 { "" } else { "s" },
+                            wait.as_millis()
+                        );
+                        sleep(wait);
+                        attempt = attempt.saturating_add(1);
+                    }
+                    Outcome::Refused(reason) => {
+                        // The receipts stay where they are. A shipper that discarded
+                        // what the far side would not take would be destroying evidence
+                        // to tidy a queue.
+                        eprintln!(
+                            "provaneo-recorder: ingest refused this batch ({reason}). \
+                             Nothing has been discarded and nothing more will be sent \
+                             until this is resolved."
+                        );
+                        pass.refused = true;
+                        return Ok(pass);
+                    }
+                }
+            }
+        }
+    }
+
+    fn token(&self) -> Result<Option<String>, String> {
+        match &self.settings.token_file {
+            None => Ok(None),
+            Some(path) => std::fs::read_to_string(path)
+                .map(|t| Some(t.trim().to_string()))
+                .map_err(|e| format!("{}: {e}", path.display())),
+        }
+    }
+
+    fn next_batch(&self) -> Result<Batch, String> {
+        let text = std::fs::read_to_string(&self.spool)
+            .map_err(|e| format!("{}: {e}", self.spool.display()))?;
+        let mut offset = 0usize;
+        let mut lines = Vec::new();
+        let mut bytes = 0usize;
+        let mut end = self.cursor.offset;
+
+        for line in text.lines() {
+            let width = line.len() + 1;
+            if offset < self.cursor.offset {
+                offset += width;
+                continue;
+            }
+            if !lines.is_empty()
+                && (lines.len() >= self.settings.batch_max_receipts
+                    || bytes + width > self.settings.batch_max_bytes)
+            {
+                break;
+            }
+            lines.push(line.to_string());
+            bytes += width;
+            offset += width;
+            end = offset;
+        }
+        Ok(Batch {
+            lines,
+            end_offset: end,
+        })
+    }
+}
+
+struct Batch {
+    lines: Vec<String>,
+    end_offset: usize,
+}
+
+pub fn cursor_path(spool: &Path) -> PathBuf {
+    spool.with_file_name("cursor.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use transport::Recording;
+
+    fn settings(endpoint: &str) -> Settings {
+        Settings {
+            endpoint: endpoint.into(),
+            token_file: None,
+            batch_max_receipts: 2,
+            batch_max_bytes: 1024 * 1024,
+            backoff_initial_ms: 1,
+            backoff_max_ms: 4,
+        }
+    }
+
+    fn spool_with(lines: usize) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "provaneo-ship-{}-{lines}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("receipts.jsonl");
+        let body: String = (0..lines)
+            .map(|i| format!("{{\"receipt_id\":\"r{i}\"}}\n"))
+            .collect();
+        std::fs::write(&path, body).expect("spool");
+        path
+    }
+
+    #[test]
+    fn ships_in_batches_and_stops_when_the_spool_is_drained() {
+        let spool = spool_with(5);
+        let mut shipper = Shipper::new(settings("x"), &spool, Recording::accepting()).unwrap();
+        let pass = shipper.ship(&mut |_| {}).unwrap();
+        assert_eq!(pass.batches, 3, "two, two and one");
+        assert_eq!(pass.receipts, 5);
+        assert_eq!(shipper.cursor().shipped, 5);
+    }
+
+    #[test]
+    fn a_second_pass_ships_nothing_until_there_is_something_new() {
+        let spool = spool_with(2);
+        let mut shipper = Shipper::new(settings("x"), &spool, Recording::accepting()).unwrap();
+        shipper.ship(&mut |_| {}).unwrap();
+        let again = shipper.ship(&mut |_| {}).unwrap();
+        assert_eq!(again, Pass::default());
+    }
+
+    #[test]
+    fn the_cursor_survives_a_restart() {
+        let spool = spool_with(4);
+        {
+            let mut shipper = Shipper::new(settings("x"), &spool, Recording::accepting()).unwrap();
+            shipper.ship(&mut |_| {}).unwrap();
+        }
+        std::fs::write(&spool, {
+            let mut text = std::fs::read_to_string(&spool).unwrap();
+            text.push_str("{\"receipt_id\":\"r4\"}\n");
+            text
+        })
+        .unwrap();
+
+        let mut resumed = Shipper::new(settings("x"), &spool, Recording::accepting()).unwrap();
+        let pass = resumed.ship(&mut |_| {}).unwrap();
+        assert_eq!(pass.receipts, 1, "only the receipt written since");
+        assert_eq!(resumed.cursor().shipped, 5);
+    }
+
+    #[test]
+    fn an_unavailable_ingest_is_retried_and_nothing_is_lost() {
+        let spool = spool_with(2);
+        let mut waits = Vec::new();
+        let mut shipper =
+            Shipper::new(settings("x"), &spool, Recording::failing_then_accepting(3)).unwrap();
+        let pass = shipper
+            .ship(&mut |d| waits.push(d.as_millis() as u64))
+            .unwrap();
+        assert_eq!(pass.receipts, 2);
+        assert_eq!(pass.attempts, 4, "three refusals and the one that worked");
+        assert_eq!(waits.len(), 3);
+        assert!(
+            waits.iter().all(|w| *w <= 4),
+            "backoff is capped: {waits:?}"
+        );
+    }
+
+    #[test]
+    fn a_batch_that_was_already_delivered_is_reported_as_duplicate_not_lost() {
+        let spool = spool_with(2);
+        let mut shipper = Shipper::new(settings("x"), &spool, Recording::duplicating()).unwrap();
+        let pass = shipper.ship(&mut |_| {}).unwrap();
+        assert_eq!(pass.duplicates, 2);
+        assert_eq!(shipper.cursor().shipped, 2);
+    }
+
+    #[test]
+    fn a_batch_capped_by_bytes_still_delivers_every_receipt() {
+        // The cursor is a byte offset, and the batch it belongs to is cut short by the
+        // byte cap. If the offset ever ran past a line that was not in the batch, that
+        // receipt would be marked delivered and then skipped for ever. This asserts
+        // against the transport's own record of what it was handed, not against the
+        // count the shipper reports about itself.
+        let spool = spool_with(10);
+        let mut settings = settings("http://example.invalid/v1/receipts");
+        settings.batch_max_receipts = 1000;
+        settings.batch_max_bytes = 40; // a line is about 24 bytes, so one or two a batch
+        let mut shipper = Shipper::new(settings, &spool, Recording::accepting()).unwrap();
+        let pass = shipper.ship(&mut |_| {}).expect("a pass");
+
+        assert_eq!(pass.receipts, 10, "every receipt counted");
+        let sent = shipper.transport.seen();
+        assert_eq!(sent.len(), 10, "every receipt actually handed over");
+        for (i, line) in sent.iter().enumerate() {
+            assert!(
+                line.contains(&format!("\"r{i}\"")),
+                "receipt {i} out of order or missing: {line}"
+            );
+        }
+        let text = std::fs::read_to_string(&spool).expect("spool");
+        assert_eq!(
+            shipper.cursor().offset,
+            text.len(),
+            "the cursor sits at the end, not past an unsent line"
+        );
+    }
+
+    #[test]
+    fn a_refusal_stops_the_pass_and_keeps_the_receipts() {
+        let spool = spool_with(4);
+        let mut shipper = Shipper::new(settings("x"), &spool, Recording::refusing()).unwrap();
+        let pass = shipper.ship(&mut |_| {}).unwrap();
+        assert!(pass.refused);
+        assert_eq!(pass.receipts, 0);
+        assert_eq!(shipper.cursor().offset, 0, "the cursor did not move");
+    }
+
+    #[test]
+    fn backoff_is_bounded_and_jittered() {
+        let s = Settings {
+            backoff_initial_ms: 100,
+            backoff_max_ms: 1000,
+            ..settings("x")
+        };
+        for attempt in 0..20 {
+            let wait = s.backoff(attempt).as_millis() as u64;
+            assert!(wait <= 1000, "attempt {attempt} waited {wait} ms");
+        }
+    }
+}

@@ -1,0 +1,172 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  packages: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    # A job that hangs would otherwise sit there spending the account's compute allowance
+    # until GitHub's own six-hour limit stops it.
+    timeout-minutes: 30
+    strategy:
+      # One target failing should not take the others' archives with it.
+      fail-fast: false
+      # Labels are pinned rather than `latest`, because a release has to be reproducible
+      # from its tag and `latest` moves. There is no macOS leg: four valid Mac labels were
+      # each refused a machine in this organisation, and an unassigned job is killed by
+      # GitHub at fifteen minutes whatever timeout is set, so a Mac leg would only make
+      # every release look half failed. macOS is build-from-source, said so in INSTALL.md.
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - name: windows-x86_64
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+          - name: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: provaneo-recorder
+      - uses: actions/checkout@v5
+        with:
+          repository: provaneo/provaneo-receipt
+          ref: v0.1.5
+          path: provaneo-receipt
+
+      - name: Add the target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Build
+        working-directory: provaneo-recorder
+        run: cargo build --release --locked -p recorder --target ${{ matrix.target }}
+
+      - name: The binary runs and refuses what it should
+        shell: bash
+        working-directory: provaneo-recorder
+        run: |
+          set -euo pipefail
+          bin="target/${{ matrix.target }}/release/provaneo-recorder"
+          [ -f "$bin" ] || bin="$bin.exe"
+          "$bin" --version
+          # A configuration with no fail mode must be refused, not defaulted. If this ever
+          # succeeds, the release is wrong in the way that matters most.
+          printf 'schema = "recorder/v1"\n[recorder]\nshape = "tap"\nestate = "e"\n[tenant]\nid = "t"\nepoch = "2026-12"\nprivate_key = "k"\n[spool]\npath = "s"\noverflow = "stop"\n' > no-fail-mode.toml
+          if "$bin" validate --config no-fail-mode.toml; then
+            echo "a configuration with no fail mode was accepted" && exit 1
+          fi
+
+      - name: Package
+        shell: bash
+        working-directory: provaneo-recorder
+        run: |
+          set -euo pipefail
+          dir="provaneo-recorder-${{ github.ref_name }}-${{ matrix.name }}"
+          mkdir "$dir"
+          if [ -f "target/${{ matrix.target }}/release/provaneo-recorder.exe" ]; then
+            cp "target/${{ matrix.target }}/release/provaneo-recorder.exe" "$dir/"
+          else
+            cp "target/${{ matrix.target }}/release/provaneo-recorder" "$dir/"
+          fi
+          cp README.md INSTALL.md LICENSE NOTICE "$dir/"
+          cp -r docs "$dir/docs"
+          cp -r examples "$dir/examples"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a -tzip "$dir.zip" "$dir" > /dev/null
+          else
+            tar -czf "$dir.tar.gz" "$dir"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            provaneo-recorder/provaneo-recorder-*.tar.gz
+            provaneo-recorder/provaneo-recorder-*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum provaneo-recorder-* > SHA256SUMS
+
+      # Everything below here leaves a mark outside this repository, so it is skipped while
+      # the repository is private. Signing writes the repository and workflow name to a
+      # public transparency log that cannot be erased; a release and a container image are
+      # public by definition. A private repository is therefore a safe rehearsal of the
+      # build and the packaging, and nothing else, with no step to remember to turn off.
+      - name: Sign the checksums
+        if: ${{ !github.event.repository.private }}
+        # Keyless, through this workflow's own identity. There is no key to keep, and what
+        # the signature says is that this repository's release workflow produced these
+        # bytes at this commit, which is the only claim worth making.
+        uses: sigstore/gh-action-sigstore-python@v3
+        with:
+          inputs: dist/SHA256SUMS
+
+      - name: Release
+        if: ${{ !github.event.repository.private }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/* \
+            --title "${{ github.ref_name }}" \
+            --notes-file .github/release-notes.md
+
+  image:
+    needs: build
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: provaneo-recorder
+      - uses: actions/checkout@v5
+        with:
+          repository: provaneo/provaneo-receipt
+          ref: v0.1.5
+          path: provaneo-receipt
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          # Both repositories are the build context, because the format is a path
+          # dependency and the image has to build from source the same way CI does.
+          context: .
+          file: provaneo-recorder/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/provaneo/provaneo-recorder:${{ github.ref_name }}
+            ghcr.io/provaneo/provaneo-recorder:latest

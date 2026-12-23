@@ -1,0 +1,83 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The record's shape lives in the format repository and is a path dependency here,
+      # pinned to a tag. The tag and this repository's Cargo.lock have to move together: a
+      # tag whose receipt-core version disagrees with the lock fails only the --locked
+      # builds, which means it goes green here and breaks the release.
+      # so both are checked out, side by side, exactly as a contributor would clone them.
+      - uses: actions/checkout@v5
+        with:
+          path: provaneo-recorder
+      - uses: actions/checkout@v5
+        with:
+          repository: provaneo/provaneo-receipt
+          ref: v0.1.5
+          path: provaneo-receipt
+
+      - name: Format
+        working-directory: provaneo-recorder
+        run: cargo fmt --check
+
+      - name: Lint
+        working-directory: provaneo-recorder
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        working-directory: provaneo-recorder
+        run: cargo test --locked
+
+  the-record-still-validates:
+    # The tests compare receipts as canonical bytes against fixtures in this repository.
+    # This job is the other half: a receipt this build produces is checked against the
+    # schema and the reader that the format repository publishes, so a change on either
+    # side shows up here rather than in somebody's installation.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: provaneo-recorder
+      - uses: actions/checkout@v5
+        with:
+          repository: provaneo/provaneo-receipt
+          ref: v0.1.5
+          path: provaneo-receipt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build both
+        run: |
+          cargo build --release --locked --manifest-path provaneo-recorder/Cargo.toml
+          cargo build --release --locked --manifest-path provaneo-receipt/Cargo.toml -p receipt-cli
+
+      - name: Record a session and read it back
+        working-directory: provaneo-recorder
+        run: |
+          set -euo pipefail
+          mkdir -p run/ci
+          bin=target/release/provaneo-recorder
+          $bin keygen --out run/ci/tenant
+          $bin trust-root --public-key run/ci/tenant.public.json \
+            --key-id ten_8f2c1a/2026-12 \
+            --not-before 2026-12-01T00:00:00Z --not-after 2027-03-01T00:00:00Z \
+            --out run/ci/trust-root.json
+          sed -e 's#run/keys/tenant.private#run/ci/tenant.private#' \
+              -e 's#run/spool/receipts.jsonl#run/ci/receipts.jsonl#' \
+              examples/recorder.toml > run/ci.toml
+          node examples/session.mjs $bin run/ci.toml > /dev/null
+          tail -1 run/ci/receipts.jsonl > run/ci/tip.json
+          ../provaneo-receipt/target/release/provaneo verify run/ci/tip.json \
+            --trust-root run/ci/trust-root.json \
+            --chain run/ci/receipts.jsonl

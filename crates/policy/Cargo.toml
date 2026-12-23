@@ -1,0 +1,15 @@
+[package]
+name = "recorder-policy"
+description = "Evaluates the customer's own Cedar policy bundle, in process, over one observed action."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+recorder-core = { path = "../recorder-core" }
+receipt-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+cedar-policy = "4.16"

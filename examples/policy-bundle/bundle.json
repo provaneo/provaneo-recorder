@@ -1,0 +1,11 @@
+{
+  "schema": "policy-bundle/v1",
+  "bundle_id": "example-bundle",
+  "version": "1",
+  "default": "deny",
+  "entity_schema": "schema.cedarschema",
+  "policies": [
+    "policies/00-tools.cedar",
+    "policies/10-payments.cedar"
+  ]
+}

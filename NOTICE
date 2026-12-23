@@ -1,0 +1,7 @@
+Provaneo recorder
+Copyright 2026 Provaneo
+
+This product includes software developed at Provaneo (https://provaneo.com).
+
+The recorder writes records in the receipt/v1 format, which is specified and published
+separately so that a record written here can be read by somebody who never ran this code.

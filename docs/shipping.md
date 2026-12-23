@@ -1,0 +1,100 @@
+# Shipping receipts
+
+The recorder writes every receipt to a local spool file first. Shipping is the
+separate step that moves those lines to a collector over HTTP. The two are
+deliberately separate: the recorder never waits for a network, and a collector
+that is down costs nothing but disk.
+
+    [ tap / replay ] --> spool.jsonl --> [ ship ] --> collector
+
+## Configuration
+
+```toml
+[ship]
+endpoint = "https://receipts.example.com/v1/receipts"
+token_file = "/etc/provaneo/ingest.token"
+
+batch_max_receipts = 100       # how many receipts in one request
+batch_max_bytes = 1048576      # or this many bytes, whichever comes first
+backoff_initial_ms = 500       # first wait after a failed attempt
+backoff_max_ms = 60000         # the wait never grows past this
+timeout_ms = 10000             # per request
+interval_ms = 5000             # pause between passes under --follow
+```
+
+`endpoint` must be `https`, unless it points at the loopback address, which is
+there so that a local stand-in can be used in testing. A plain `http` endpoint
+on any other host is refused at startup rather than quietly sending receipts in
+the clear.
+
+`token_file` holds a bearer token on one line. It is read again before every
+attempt, so a rotated token takes effect without restarting the process.
+
+## Running it
+
+```
+provaneo-recorder ship --config recorder.toml            # one pass, then exit
+provaneo-recorder ship --config recorder.toml --follow   # a pass every interval
+```
+
+One pass reads from the cursor to the end of the spool and stops. `--follow`
+keeps going and is what a service unit would run.
+
+## What the guarantees are
+
+**At least once, never fewer.** The cursor is a byte offset in the spool file,
+saved only after the collector has answered that it holds the batch. A crash
+between sending and saving costs a repeated batch, which the collector removes
+by `receipt_id`. The reverse order would cost evidence, which is the one thing
+this component exists to protect.
+
+**Duplicates are expected and harmless.** The collector answers with how many
+receipts it accepted and how many it already held. A pass that sends five
+receipts a second time reports five duplicates and changes nothing.
+
+**Order is preserved.** Receipts are sent in spool order, in batches, and a
+batch is never split or reordered.
+
+## How it answers each kind of failure
+
+| What happened | What the shipper does |
+| --- | --- |
+| Nothing listening, connection reset, timeout | Waits and tries the same batch again. Nothing is discarded. |
+| HTTP 408, 429, or any 5xx | The same. The collector is up but not ready. |
+| Any other 4xx (401, 403, 404, 422) | Stops the pass, keeps every receipt and leaves the cursor alone. Exit status 2. |
+
+The split matters. A refusal means retrying will not help: a wrong token, a
+tenant that is not known, an endpoint that is not there. Hammering it is noise,
+and a shipper that treats a refusal as an outage will retry a bad token for
+ever. So the process stops and says so, in plain words, and the receipts stay
+where they are until somebody fixes the cause.
+
+Waiting uses exponential backoff with full jitter: the wait doubles after each
+failed attempt, capped at `backoff_max_ms`, and the actual wait is a random
+value between zero and that figure. Jitter matters when many recorders come
+back at once after a collector restarts.
+
+## What the collector has to do
+
+Very little, which is the point.
+
+1. Accept `POST` with `content-type: application/x-ndjson`, one receipt per
+   line, and a `authorization: Bearer <token>` header.
+2. Reject a wrong token with 401, not 500.
+3. Store each line by its `receipt_id`, ignoring one it already holds.
+4. Answer 2xx with `{"accepted": <n>, "duplicates": <n>}`.
+
+`examples/ingest-stub.mjs` is a 60-line Node implementation used in testing. It
+is a stand-in, not a product: it appends to a file and keeps the identifiers it
+has seen in memory.
+
+```
+INGEST_TOKEN=a-token node examples/ingest-stub.mjs 8787 ledger.jsonl
+```
+
+## What it does not do
+
+The shipper does not sign, chain, anchor or verify. It moves bytes that were
+already signed where they were produced. A receipt that arrives at a collector
+carries exactly the digest it had on the machine that recorded it, which is why
+anyone can check it later without trusting either the collector or the wire.

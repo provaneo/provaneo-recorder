@@ -1,0 +1,83 @@
+{
+  "context": {
+    "client": {
+      "name": "example-agent",
+      "version": "0.4.1"
+    },
+    "estate": "example-files",
+    "principal": {
+      "type": "system"
+    },
+    "revision": "2026-07-28",
+    "server": {
+      "name": "example-files",
+      "version": "1.2.0"
+    },
+    "session_id": "ses_fixture",
+    "tool_definition": null,
+    "transport": "stdio"
+  },
+  "expected": {
+    "action": {
+      "argument_names": [
+        "amount"
+      ],
+      "params_hash": "sha256:b4cc37823b92752d281e1be62bd10a6bf265cb72ee2de66b11d3df7f9b26d9d0",
+      "protocol": "mcp/2026-07-28",
+      "resource": {
+        "estate": "example-files",
+        "server": "example-files",
+        "server_version": "1.2.0"
+      },
+      "tool": "transfer_funds",
+      "transport": "stdio"
+    },
+    "agent": {
+      "id": "mcp-client:example-agent",
+      "name": "example-agent",
+      "runtime": "mcp/stdio",
+      "version": "0.4.1"
+    },
+    "invocation": {
+      "chain": [
+        {
+          "actor": "mcp-client:example-agent",
+          "hop": 0
+        }
+      ],
+      "session_id": "ses_fixture",
+      "trigger": "tool_call"
+    },
+    "outcome": {
+      "code": "-32602",
+      "error_class": "jsonrpc_error",
+      "latency_ms": 1,
+      "status": "failed"
+    },
+    "principal": {
+      "type": "system"
+    }
+  },
+  "latency_ms": 1,
+  "note": "A tool the server never advertised. No definition, so no digest is invented.",
+  "protocol": "mcp",
+  "request": {
+    "id": 5,
+    "jsonrpc": "2.0",
+    "method": "tools/call",
+    "params": {
+      "arguments": {
+        "amount": 4000
+      },
+      "name": "transfer_funds"
+    }
+  },
+  "response": {
+    "error": {
+      "code": -32602,
+      "message": "unknown tool"
+    },
+    "id": 5,
+    "jsonrpc": "2.0"
+  }
+}

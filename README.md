@@ -1,0 +1,216 @@
+# Provaneo recorder
+
+Your agent went off and did things: moved files, sent a message, spent money, changed a
+setting somewhere. You would like to know exactly what it did, and be able to show somebody
+else, next week, that your account of it is the real one.
+
+The tool it called probably wrote a log line. That line says what the tool did. It does not
+say which agent asked, who the agent was acting for, what it was allowed to do at that
+moment, or whether a word of the record has been changed since.
+
+**Connect it to your agent. It writes a signed receipt for each tool call that goes through
+it. Anyone can check that receipt offline, with no account.**
+
+Three words carry it: connect, record, check.
+
+## Try it in five minutes
+
+You need a folder, the recorder, and an agent that calls tools over
+[MCP](https://modelcontextprotocol.io). Nothing else: no account, no key from us, no
+network call at any point.
+
+**1. Get it.** Download the archive for your machine from the releases page and unpack
+it. There is one file in it, `provaneo-recorder`. Put it on your path, or call it by its
+full path below.
+
+**2. Set the folder up.**
+
+```
+provaneo-recorder init --fail-mode open --when-full keep-oldest
+```
+
+```
+Ready. In .:
+  recorder.toml        what you chose
+  keys/tenant.private  the signing key. Nobody else needs this file
+  trust-root.json      the public half. Hand this to anybody checking a receipt
+```
+
+Two choices have no default anywhere in this product, because both decide what happens
+to somebody else's traffic and somebody else's evidence. Run `init` with neither flag and
+it prints both questions and stops. The pair above is the safe one to try: nothing is
+ever blocked, and no history is overwritten.
+
+**3. Put the recorder in front of the tools.** Your agent already names a command for its
+tool server. Put the recorder in front of it, with your own command after the `--`:
+
+```
+provaneo-recorder tap --config recorder.toml -- node server.mjs
+```
+
+In a client that keeps its servers in a configuration file, the same change looks like
+this:
+
+```json
+{
+  "command": "provaneo-recorder",
+  "args": ["tap", "--config", "recorder.toml", "--", "node", "server.mjs"]
+}
+```
+
+The recorder starts your server itself and passes every byte through in both directions.
+Your agent and your server are unchanged, and neither one knows it is there.
+
+**4. Run your agent as you normally would.** Each recorded tool call prints one line:
+
+```
+provaneo-recorder: configuration receipt 01MAHPZ7QHG0Y1Z16EQDCCFZAJ at sequence 0
+provaneo-recorder: receipt 01MAHPZ7VT9WCN2ETMMSDH9V0V sequence 1 sha256:89d18257e75ff0fab1d66f5fa5fb3e60774a15657076ae37e42cb5f52ac48eb1
+provaneo-recorder: 2 receipts written, 0 dropped, head sha256:89d18257e75ff0fab1d66f5fa5fb3e60774a15657076ae37e42cb5f52ac48eb1
+```
+
+**5. Check what it wrote.**
+
+```
+provaneo-recorder verify
+```
+
+```
+receipt_id   01MAHPZ7VT9WCN2ETMMSDH9V0V
+digest       sha256:89d18257e75ff0fab1d66f5fa5fb3e60774a15657076ae37e42cb5f52ac48eb1
+canonical    ok              (jcs/rfc8785, 1,140 bytes)
+signature    valid           (ecdsa-p256-sha256, key acme/2026-12,
+                              epoch valid 2026-12-01 to 2027-01-01)
+chain        contiguous      (2 receipts, sequence 0 to 1,
+                              the segment starts at the genesis digest)
+inclusion    not yet anchored(the receipt carries no anchor member)
+
+This output states what was checked. It is not a statement that the
+recorded action was correct, permitted or compliant.
+```
+
+That is the whole path. Four checks, each reported on its own line: the record has not
+changed since it was issued, it was signed by a key that was valid at the time, the
+records either side of it line up, and whether it has been anchored anywhere public yet.
+
+The closing statement is part of the output, not a disclaimer about it. A valid signature
+says this is the record the recorder issued and that nothing in it has changed. It says
+nothing about whether the action was a good idea. That judgment is not ours to make.
+
+To see a failure, open `receipts.jsonl` and change one character of a recorded value, the
+tool's name for instance, then run `verify` again. The signature line turns `invalid` and
+the command exits 1. You will not find the file path or the file's contents in there to
+change, because a receipt does not hold them.
+
+## Anybody can check it, not just you
+
+`verify` is not our own opinion of the receipt. It runs the same code as the published
+reader in [provaneo-receipt](https://github.com/provaneo/provaneo-receipt), so the answer
+you get here and the answer a customer, an auditor or a stranger gets are the same answer.
+
+To let somebody else check a receipt, send them the receipt, the `trust-root.json` that
+`init` wrote, and nothing else. That file holds public keys only. They check it with the
+published reader on their own machine:
+
+```
+provaneo verify receipt.json --trust-root trust-root.json
+```
+
+Your signing key never leaves your folder, and no part of checking a receipt involves us.
+
+Be plain about what that proves. A trust root handed over by the same party that handed
+over the receipts shows the records have not been changed since they were signed. It does
+not show that party is honest, and nothing here claims it does. If you want a recipient to
+be able to satisfy themselves independently, publish your trust root at an address of your
+own, so they fetch it from you rather than taking it from whoever sent them the receipt.
+Anchoring a chain publicly, which closes the remaining gap, is not built yet.
+
+The key window `init` writes runs from the start of the month the key was made in to a year
+later. The check requires a receipt to have been issued inside the window of the key that
+signed it, so a window that ended with the month would make every later receipt fail its
+own check and look like tampering. Rotating is a new epoch and a new key; receipts signed
+under an earlier epoch stay checkable, because the trust root keeps it.
+
+## Where it sits
+
+The default shape is a **tap**: it stands beside the traffic and never in its path. It
+cannot refuse an action, cannot delay one, and if it dies your agent keeps working. That
+is deliberate. A recorder that can take your production agents down is not worth having.
+
+Receipts are written to a file in your own folder, one JSON object per line, and nothing
+is sent anywhere. If you want them collected somewhere central, `ship` sends them to an
+endpoint you name, in its own pass, so recording never waits for a network. See
+[docs/shipping.md](docs/shipping.md).
+
+Two protocols are recorded today: MCP over stdio, and A2A from a captured exchange. What
+each one records, field by field, is in [docs/mcp.md](docs/mcp.md) and
+[docs/a2a.md](docs/a2a.md).
+
+## What it can and cannot see
+
+It records the tool calls that pass through it, and nothing else. An agent that reaches a
+system another way, through a library it imported or an HTTP call of its own, is not
+recorded, because the recorder never saw it. What you put the recorder in front of is what
+gets receipts.
+
+It can also lose one. If the disk fills, or traffic arrives faster than it can be written,
+something has to give, and `--when-full` is where you said what. Whatever is lost is
+counted, and the count is printed at the end of the run alongside what was written, so the
+number is never quietly wrong. A lost receipt takes its sequence number with it, and the
+summary names the sequence numbers that are missing, in the same words a reader checking
+your chain will use. The gap is visible rather than silent, which is the point.
+
+Which end gets dropped is your choice, not ours, and the summary says so by naming the
+option you picked. That distinction matters the first time somebody has to explain a gap to
+a third party: a receipt was lost by the policy its operator configured, which is a
+different sentence from the recorder having failed.
+
+## What it never records
+
+No argument value, no file content, no message body, no prompt. A receipt holds the
+*names* of the arguments and the shape of the parts, never what was in them. Recording
+somebody's traffic is one thing; copying their data is another, and this does not do it.
+
+## What a receipt looks like
+
+The format is not ours to explain twice. `receipt/v1` has its own repository, with the
+specification, the field-by-field reference, a set of conformance vectors, and a sample
+that fails on purpose so you can watch a tampered record get caught:
+[provaneo/provaneo-receipt](https://github.com/provaneo/provaneo-receipt).
+
+## Your own rules, if you have any
+
+Without a policy bundle, every receipt says the rules were `not_evaluated`, and says why.
+There is no code path in here that can produce an allow your rules did not ask for.
+
+Given a bundle of [Cedar](https://www.cedarpolicy.com/) policies, the recorder evaluates
+it in process and records what your rules decided, naming the rule by its own id. The
+decision is yours, evaluated deterministically from your policies; we neither write them
+nor approve of them. See [docs/policy.md](docs/policy.md).
+
+## Reference
+
+| | |
+| --- | --- |
+| [INSTALL.md](INSTALL.md) | Every way to get it: archive, source, container, a service unit |
+| [docs/configuration.md](docs/configuration.md) | Every key in `recorder.toml` |
+| [docs/mcp.md](docs/mcp.md) | What is recorded from MCP traffic |
+| [docs/a2a.md](docs/a2a.md) | What is recorded from A2A exchanges |
+| [docs/policy.md](docs/policy.md) | Policy bundles and what a decision records |
+| [docs/shipping.md](docs/shipping.md) | Sending receipts to a collector |
+| [docs/load.md](docs/load.md) | What it costs under load, and how that was measured |
+
+## State of the work
+
+Working today: the MCP tap, A2A from captures, policy evaluation, the signed hash chain,
+`verify`, and delivery to a collector. Measured at 1,000 actions a minute for five
+minutes: 11 MB resident, about 1 millisecond added to a tool call at the 99th percentile,
+nothing dropped. [docs/load.md](docs/load.md) has the method.
+
+Not built yet: the sidecar, gateway and library shapes; public anchoring of a chain, which
+is why `inclusion` reads `not yet anchored`; and workload identity. Nothing above claims
+otherwise, and nothing here is a promise about a date.
+
+## Licence
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

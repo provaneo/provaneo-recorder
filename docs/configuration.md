@@ -1,0 +1,109 @@
+# Configuration
+
+One file, read once at startup, validated before anything else happens. An unknown field
+is an error rather than a shrug: a misspelled setting that is silently ignored is how a
+recorder ends up in production doing something other than what the file says.
+
+`provaneo-recorder init` writes this file for you, with both of the choices that have no
+default stated in it and a line of explanation beside each. Read on if you are changing
+one by hand.
+
+Every path in this file is read as relative to the file itself, not to wherever the
+recorder was started. A folder `init` wrote therefore keeps working when the recorder runs
+as a service from another directory.
+
+## `schema`
+
+`recorder/v1`. Required.
+
+## `[recorder]`
+
+| Field | Values | Notes |
+| --- | --- | --- |
+| `shape` | `tap`, `sidecar`, `gateway`, `library` | `tap` is built. The shape is configuration, not a separate build. |
+| `fail_mode` | `fail_open`, `fail_closed` | **No default.** What happens when policy cannot be evaluated at all. It changes nothing else: receipt writing is asynchronous in both. |
+| `estate` | any string | The system the actions land in. This is the join key a revocation plan is later built on, so it is worth agreeing on the name once. |
+
+## `[tenant]`
+
+| Field | Notes |
+| --- | --- |
+| `id` | Opaque. Never a customer name: it travels with every receipt. |
+| `epoch` | The key epoch, which appears in `key_id` as `<tenant_id>/<epoch>`. |
+| `private_key` | Path to the P-256 signing key. Generate one with `provaneo-recorder keygen`. |
+| `trust_root` | Optional. Path to the trust root holding the public half of this tenant's keys, which is what `provaneo-recorder verify` reads. Defaults to `trust-root.json` beside this file. It holds no secret, so it is the file you hand to whoever is checking a receipt. |
+
+Rotation is an epoch change plus a new key. Receipts signed under an earlier epoch stay
+verifiable, because the trust root publishes every epoch with its validity window.
+
+## `[policy]`
+
+| Field | Values | Notes |
+| --- | --- | --- |
+| `mode` | `observed`, `enforced` | Defaults to `observed`. |
+| `bundle` | path | Absent until you compile one. `enforced` with no bundle is refused at load, because it would mean an implicit allow. |
+
+Until the engine ships, every receipt records `decision: not_evaluated` with a reason.
+That is the honest value. An action nobody evaluated has not been allowed, it has been
+watched.
+
+## `[spool]`
+
+| Field | Values | Notes |
+| --- | --- | --- |
+| `path` | path | One receipt a line, JSON. The chain head lives in `chain.json` beside it. |
+| `max_bytes` | integer | Defaults to 64 MiB. |
+| `overflow` | `drop_oldest`, `drop_newest`, `stop` | **No default.** `drop_oldest` keeps recording and loses history. `drop_newest` keeps history and loses the present. `stop` records nothing further, which in a mediating shape stops traffic. |
+
+A receipt the overflow policy discarded still spends its sequence number, so the loss
+leaves a mark rather than disappearing. What the mark looks like depends on where the
+loss fell:
+
+- Dropped in the middle, which happens when the spool recovers between drops, the
+  verifier names the sequence number where the chain breaks.
+- Dropped at the front under `drop_oldest`, the segment no longer starts at the genesis
+  digest and the verifier stops saying that it does.
+- Dropped at the tip under `drop_newest` or `stop`, the segment is internally consistent
+  and the loss is invisible to the chain. Truncation at the tip is what the anchor
+  settles, which is the reason receipts are anchored at all.
+
+In every case the recorder also says it on its own output and counts the drops, and the
+first receipt of the run records which policy was chosen.
+
+## `[principal]`
+
+| Field | Notes |
+| --- | --- |
+| `type` | `human`, `scheduled` or `system`. Defaults to `system`. |
+| `subject`, `idp`, `delegation_id` | Optional, and only where the deployment genuinely knows them. |
+
+MCP carries no human principal. Where the deployment cannot name one, the receipt says
+`system`, and that absence is itself the finding. The recorder never infers a human from
+traffic: a wrong name in an incident report is worse than an honest blank.
+
+## Example
+
+```toml
+schema = "recorder/v1"
+
+[recorder]
+shape = "tap"
+fail_mode = "fail_open"
+estate = "example-files"
+
+[tenant]
+id = "ten_8f2c1a"
+epoch = "2026-12"
+private_key = "run/keys/tenant.private"
+
+[policy]
+mode = "observed"
+
+[spool]
+path = "run/spool/receipts.jsonl"
+max_bytes = 67108864
+overflow = "stop"
+
+[principal]
+type = "system"
+```

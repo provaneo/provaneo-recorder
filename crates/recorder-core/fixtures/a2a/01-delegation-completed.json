@@ -1,0 +1,108 @@
+{
+  "context": {
+    "callee": {
+      "card_digest": "sha256:11112222333344445555666677778888999900001111222233334444555566ff",
+      "name": "invoice-agent",
+      "version": "0.9.3"
+    },
+    "caller": {
+      "name": "planner",
+      "version": "2.1.0"
+    },
+    "estate": "partner-agents",
+    "principal": {
+      "type": "system"
+    },
+    "revision": "1.0",
+    "transport": "jsonrpc"
+  },
+  "expected": {
+    "action": {
+      "method": "SendMessage",
+      "params_hash": "sha256:456b22bfe530fe15386fa9b7a40edb67f1add38516eeb894676f8cc730ff6dca",
+      "part_kinds": [
+        "text"
+      ],
+      "protocol": "a2a/1.0",
+      "resource": {
+        "agent": "invoice-agent",
+        "agent_version": "0.9.3",
+        "estate": "partner-agents"
+      },
+      "tool": "invoice.pay",
+      "tool_digest": "sha256:11112222333344445555666677778888999900001111222233334444555566ff",
+      "transport": "jsonrpc"
+    },
+    "agent": {
+      "id": "a2a-agent:planner",
+      "name": "planner",
+      "runtime": "a2a/jsonrpc",
+      "version": "2.1.0"
+    },
+    "invocation": {
+      "chain": [
+        {
+          "actor": "a2a-agent:planner",
+          "hop": 0
+        },
+        {
+          "actor": "a2a-agent:invoice-agent",
+          "hop": 1
+        }
+      ],
+      "reference_task_ids": [
+        "task-1179"
+      ],
+      "session_id": "ctx-7f2",
+      "task_id": "task-1180",
+      "trigger": "agent_delegation"
+    },
+    "outcome": {
+      "code": "TASK_STATE_COMPLETED",
+      "latency_ms": 2140,
+      "status": "succeeded"
+    },
+    "principal": {
+      "type": "system"
+    }
+  },
+  "latency_ms": 2140,
+  "note": "One agent hands a task to another and it completes. Version 1.0 spelling.",
+  "protocol": "a2a",
+  "request": {
+    "id": "req-9",
+    "jsonrpc": "2.0",
+    "method": "SendMessage",
+    "params": {
+      "message": {
+        "contextId": "ctx-7f2",
+        "messageId": "msg-55",
+        "metadata": {
+          "skillId": "invoice.pay"
+        },
+        "parts": [
+          {
+            "text": "Pay invoice INV-4471 for 18,400 to Acme Ltd"
+          }
+        ],
+        "referenceTaskIds": [
+          "task-1179"
+        ],
+        "role": "ROLE_AGENT",
+        "taskId": "task-1180"
+      }
+    }
+  },
+  "response": {
+    "id": "req-9",
+    "jsonrpc": "2.0",
+    "result": {
+      "task": {
+        "id": "task-1180",
+        "status": {
+          "state": "TASK_STATE_COMPLETED"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "context": {
+    "client": null,
+    "estate": "example-files",
+    "principal": {
+      "delegation_id": "del_41",
+      "idp": "okta",
+      "subject": "u_902",
+      "type": "human"
+    },
+    "revision": "2031-01-01-draft7",
+    "server": null,
+    "session_id": "ses_fixture",
+    "tool_definition": null,
+    "transport": "http"
+  },
+  "expected": {
+    "action": {
+      "argument_names": [
+        "query"
+      ],
+      "params_hash": "sha256:b1c7a0e9eaa8f6637420bf4326b959edaa02b3a5e51ac08079ed0548789de13d",
+      "protocol": "mcp/2031-01-01-draft7",
+      "resource": {
+        "estate": "example-files"
+      },
+      "tool": "search",
+      "transport": "http"
+    },
+    "agent": {
+      "id": "mcp-client:unidentified",
+      "runtime": "mcp/http"
+    },
+    "invocation": {
+      "chain": [
+        {
+          "actor": "mcp-client:unidentified",
+          "hop": 0
+        }
+      ],
+      "session_id": "ses_fixture",
+      "trace_id": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+      "trigger": "tool_call"
+    },
+    "outcome": {
+      "latency_ms": 88,
+      "status": "succeeded"
+    },
+    "principal": {
+      "delegation_id": "del_41",
+      "idp": "okta",
+      "subject": "u_902",
+      "type": "human"
+    }
+  },
+  "latency_ms": 88,
+  "note": "An agent that never named itself, on a revision this build has not heard of. Both recorded as they were.",
+  "protocol": "mcp",
+  "request": {
+    "id": "a7",
+    "jsonrpc": "2.0",
+    "method": "tools/call",
+    "params": {
+      "_meta": {
+        "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+      },
+      "arguments": {
+        "query": "acme contract"
+      },
+      "name": "search"
+    }
+  },
+  "response": {
+    "id": "a7",
+    "jsonrpc": "2.0",
+    "result": {
+      "content": []
+    }
+  }
+}

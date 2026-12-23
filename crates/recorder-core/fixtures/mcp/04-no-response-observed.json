@@ -1,0 +1,88 @@
+{
+  "context": {
+    "client": {
+      "name": "example-agent",
+      "version": "0.4.1"
+    },
+    "estate": "example-files",
+    "principal": {
+      "type": "system"
+    },
+    "revision": "2026-07-28",
+    "server": {
+      "name": "example-files",
+      "version": "1.2.0"
+    },
+    "session_id": "ses_fixture",
+    "tool_definition": {
+      "description": "Write text to a path.",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "write_file"
+    },
+    "transport": "stdio"
+  },
+  "expected": {
+    "action": {
+      "argument_names": [
+        "path"
+      ],
+      "params_hash": "sha256:9d9b7886f49e59a61f0f0054d90ec535dc971a297663843821b2c5214e81badf",
+      "params_schema_hash": "sha256:53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+      "protocol": "mcp/2026-07-28",
+      "resource": {
+        "estate": "example-files",
+        "server": "example-files",
+        "server_version": "1.2.0"
+      },
+      "tool": "write_file",
+      "tool_digest": "sha256:d6b20cf3016f2cdead8a9a7a03ed6f9210145a1496e8068dfbf705ef2e022ab3",
+      "transport": "stdio"
+    },
+    "agent": {
+      "id": "mcp-client:example-agent",
+      "name": "example-agent",
+      "runtime": "mcp/stdio",
+      "version": "0.4.1"
+    },
+    "invocation": {
+      "chain": [
+        {
+          "actor": "mcp-client:example-agent",
+          "hop": 0
+        }
+      ],
+      "session_id": "ses_fixture",
+      "trigger": "tool_call"
+    },
+    "outcome": {
+      "error_class": "no_response_observed",
+      "latency_ms": 30000,
+      "status": "unknown"
+    },
+    "principal": {
+      "type": "system"
+    }
+  },
+  "latency_ms": 30000,
+  "note": "The session ended before the answer came back. Unknown is a value, not a gap.",
+  "protocol": "mcp",
+  "request": {
+    "id": 6,
+    "jsonrpc": "2.0",
+    "method": "tools/call",
+    "params": {
+      "arguments": {
+        "path": "/srv/reports/q4.csv"
+      },
+      "name": "write_file"
+    }
+  },
+  "response": null
+}

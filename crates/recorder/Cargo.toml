@@ -1,0 +1,24 @@
+[package]
+name = "recorder"
+description = "The Provaneo recorder: writes a signed receipt for every action an agent takes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "provaneo-recorder"
+path = "src/main.rs"
+
+[dependencies]
+recorder-core = { path = "../recorder-core" }
+recorder-policy = { path = "../policy" }
+recorder-ship = { path = "../ship" }
+receipt-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+p256 = { workspace = true, features = ["ecdsa", "pkcs8"] }
+clap = { version = "4", features = ["derive"] }
+getrandom = "0.2"
