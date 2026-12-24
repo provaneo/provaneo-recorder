@@ -7,6 +7,12 @@ the binary, which is expensive, and each would be easy to reintroduce by copying
 paragraph or by reverting a file. A correction nobody can lose is worth more than the
 correction itself, so this runs in CI and again before a release is packaged.
 
+Each entry names the files it was corrected in, and those are checked first. The whole
+tree is then checked as well, because these sentences migrate: the same wrong clause has
+appeared in a guide, in a doc comment and in a --help string, and a check that watched one
+file would have passed while the sentence came back in the next one along. Two files are
+allowed to quote them: this one, and the release notes, which describe the corrections.
+
 Add a line here whenever a published sentence is corrected. Take one away only when the
 behaviour changes back, which is a decision somebody should have to argue for.
 Usage: wording-check.py <the root of the working tree>
@@ -69,6 +75,26 @@ RETIRED = [
 ]
 
 
+# The two files that may quote a retired sentence, because their job is to name it.
+MAY_QUOTE = {".github/wording-check.py", ".github/release-notes.md"}
+
+# Where a sentence of ours can live. Anything else in the tree is not ours to read.
+SUFFIXES = {".md", ".rs", ".toml", ".py", ".yml", ".txt"}
+SKIP = {"target", ".git", "node_modules"}
+
+
+def ours(root: pathlib.Path):
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.suffix not in SUFFIXES:
+            continue
+        relative = path.relative_to(root).as_posix()
+        if any(part in SKIP for part in path.relative_to(root).parts):
+            continue
+        if relative in MAY_QUOTE:
+            continue
+        yield relative, path
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -76,17 +102,22 @@ def main() -> None:
     found = []
     for words, files, why in RETIRED:
         for name in files:
-            path = root / name
-            if not path.exists():
+            if not (root / name).exists():
                 sys.exit(f"{name} is not there, so this check cannot answer for it")
-            if words in path.read_text(encoding="utf-8"):
-                found.append(f"{name} says {words.splitlines()[0]!r} again: {why}")
+    read = {relative: path.read_text(encoding="utf-8", errors="ignore") for relative, path in ours(root)}
+    for words, _files, why in RETIRED:
+        for relative, text in read.items():
+            if words in text:
+                found.append(f"{relative} says {words.splitlines()[0]!r} again: {why}")
     if found:
         print("A corrected sentence has come back:")
         for line in found:
             print(f"  {line}")
         sys.exit(1)
-    print(f"{len(RETIRED)} corrected sentences checked, and none of them has come back.")
+    print(
+        f"{len(RETIRED)} corrected sentences checked against every file of ours, and "
+        "none of them has come back."
+    )
 
 
 if __name__ == "__main__":

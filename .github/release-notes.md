@@ -40,7 +40,7 @@ There is no Mac archive in this release. On a Mac, build from source, which is o
 
 **`trust-root` describes itself.** The command had no description at all and every one of its flags was undescribed, while `init`'s description opened with a sentence about `trust-root`.
 
-**A correction cannot quietly come back.** Every sentence corrected above is listed in `.github/wording-check.py` with what was wrong about it, and both the tests and the release refuse to run if one reappears. Finding these takes reading each document against the running program, which is slow; losing one to a copied paragraph would be quick.
+**A correction cannot quietly come back.** Every sentence corrected above is listed in `.github/wording-check.py` with what was wrong about it, and both the tests and the release refuse to run if one reappears anywhere in the tree rather than only in the file it was corrected in, because these sentences migrate: the same wrong clause lived in a guide, in a comment and in a line of help text. Finding these takes reading each document against the running program, which is slow; losing one to a copied paragraph would be quick.
 
 ## What is new in 0.1.11
 
