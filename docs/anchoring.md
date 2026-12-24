@@ -53,9 +53,18 @@ Run `provaneo-recorder anchor --dry-run` to see the request and send nothing.
 Anchoring is off until you add an `[anchor]` section. Without one, nothing is anchored and
 nothing leaves the machine, and `provaneo-recorder validate` says so in as many words.
 
+It is also the one part of this that needs something outside the download. You need a
+witness you have access to, and its address and token go in the section below. There is no
+default, deliberately: a default would be a default answer to the question of whom you are
+asking to hold you to your own records. Provaneo runs a witness, and it is not open to
+outside users yet, so today that means a witness you run. What it has to answer is small:
+this command posts a batch to `/v1/checkpoints`, and a reader asks for `/v1/logs/<log>`
+and `/v1/key`. The checkpoint format is in the receipt specification, and
+`provaneo-recorder anchor --dry-run` prints exactly what yours would receive.
+
 ```toml
 [anchor]
-witness = "https://witness.provaneo.com"
+witness = "https://witness.example.com"
 log = "acme-prod"
 token_file = "witness.token"
 min_receipts = 1
@@ -110,7 +119,7 @@ arrives in the same folder as the receipts was chosen by whoever assembled the f
 witness publishes every checkpoint it holds, with no token required:
 
 ```
-curl https://witness.provaneo.com/v1/logs/acme-prod
+curl https://witness.example.com/v1/logs/acme-prod
 ```
 
 Compare the two:

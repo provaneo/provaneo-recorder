@@ -219,7 +219,9 @@ three of those checks still pass. `anchor` is what closes that: a hash of each b
 countersigned by a witness that keeps its own key and will not countersign a second
 version of the same stretch of history. After that, a record you change stops matching a
 root somebody else signed before you changed it. It is off until you turn it on, and
-`validate` says, either way, whether anything leaves this machine.
+`validate` says, either way, whether anything leaves this machine. Turning it on needs a
+witness you have access to: there is no default address, and the one Provaneo runs is not
+open to outside users yet.
 See [docs/anchoring.md](docs/anchoring.md).
 
 The key window `init` writes runs from the start of the month the key was made in to a year

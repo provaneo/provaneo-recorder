@@ -161,9 +161,11 @@ overflow = "stop"
 [principal]
 type = "system"
 
-# Leave this section out and nothing leaves the machine.
+# Leave this section out and nothing leaves the machine. The address below is a
+# placeholder: anchoring needs a witness you have access to, and there is no default.
+# See docs/anchoring.md.
 [anchor]
-witness = "https://witness.provaneo.com"
+witness = "https://witness.example.com"
 log = "example-files"
 token_file = "run/keys/witness.token"
 min_receipts = 1
