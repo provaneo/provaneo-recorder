@@ -27,6 +27,7 @@ use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+mod plain;
 mod report;
 mod session;
 use session::Session;
@@ -141,6 +142,14 @@ enum Command {
         /// A single receipt. Without this, the newest receipt in the spool is checked.
         receipt: Option<PathBuf>,
     },
+    /// The same receipt and the same checks, written out in plain words.
+    Read {
+        /// The configuration, used to find the spool and the trust root.
+        #[arg(long, default_value = "recorder.toml")]
+        config: PathBuf,
+        /// A single receipt. Without this, the newest receipt in the spool is read.
+        receipt: Option<PathBuf>,
+    },
     TrustRoot {
         #[arg(long)]
         public_key: PathBuf,
@@ -244,6 +253,7 @@ fn run() -> Result<(), String> {
             force,
         ),
         Command::Verify { config, receipt } => verify_cmd(&config, receipt.as_deref()),
+        Command::Read { config, receipt } => read_cmd(&config, receipt.as_deref()),
         Command::TrustRoot {
             public_key,
             key_id,
@@ -859,6 +869,36 @@ fn verify_cmd(
     config_path: &std::path::Path,
     receipt: Option<&std::path::Path>,
 ) -> Result<(), String> {
+    let (_, report) = checked(config_path, receipt)?;
+    report::print(&report);
+    if report.passed() {
+        Ok(())
+    } else {
+        Err(CHECK_FAILED.into())
+    }
+}
+
+/// The same receipt and the same checks as `verify`, said in sentences. It exits the same
+/// way, because a receipt that fails its checks must not read as reassuring prose.
+fn read_cmd(
+    config_path: &std::path::Path,
+    receipt: Option<&std::path::Path>,
+) -> Result<(), String> {
+    let (one, report) = checked(config_path, receipt)?;
+    plain::print(&one.value, Some(&report));
+    if report.passed() {
+        Ok(())
+    } else {
+        Err(CHECK_FAILED.into())
+    }
+}
+
+/// Finds the receipt both commands work on and checks it. One path, so the two can never
+/// disagree about what was checked or which receipt it was.
+fn checked(
+    config_path: &std::path::Path,
+    receipt: Option<&std::path::Path>,
+) -> Result<(receipt_core::receipt::Receipt, receipt_core::verify::Report), String> {
     let config = Config::load(config_path)?;
     let spool = config.spool.path.clone();
     let root_path = config.tenant.trust_root.clone().unwrap_or_else(|| {
@@ -905,12 +945,7 @@ fn verify_cmd(
         segment: Some(&segment),
         checkpoint: None,
     });
-    report::print(&report);
-    if report.passed() {
-        Ok(())
-    } else {
-        Err(CHECK_FAILED.into())
-    }
+    Ok((one, report))
 }
 
 fn read_segment(path: &std::path::Path) -> Result<Vec<receipt_core::receipt::Receipt>, String> {

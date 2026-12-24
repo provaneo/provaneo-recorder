@@ -123,6 +123,13 @@ provaneo-recorder verify --config ~/provaneo/recorder.toml
 It prints what it checked and ends with a verdict. A receipt the recorder just wrote
 reads `canonical ok`, `signature valid`, and exits 0.
 
+For the same receipt in sentences rather than codes, which is the version to show somebody
+who is not an engineer:
+
+```
+provaneo-recorder read --config ~/provaneo/recorder.toml
+```
+
 You can also just look. `~/provaneo/receipts.jsonl` gains one line per tool call, plus one
 line written at startup that records the choices you made. If the file is empty after the
 agent has used the tool, the recorder is not in the path: check that you saved the file,

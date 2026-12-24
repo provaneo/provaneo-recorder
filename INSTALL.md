@@ -81,7 +81,11 @@ short:
 provaneo-recorder init --fail-mode open --when-full keep-oldest --for your-username
 provaneo-recorder tap --config recorder.toml -- node your-mcp-server.mjs
 provaneo-recorder verify
+provaneo-recorder read
 ```
+
+`verify` prints the checks as an engineer wants them. `read` prints the same receipt and
+the same checks in sentences, for anybody who does not read hashes.
 
 `init` writes the signing key, the trust root and `recorder.toml` into the folder you give
 it, defaulting to the current one. Run it without the two choice flags and it explains both

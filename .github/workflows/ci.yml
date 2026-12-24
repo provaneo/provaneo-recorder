@@ -75,6 +75,11 @@ jobs:
           node examples/session.mjs $bin run/ci/recorder.toml > /dev/null
           # The recorder's own check, which runs the published reader's code in process.
           $bin verify --config run/ci/recorder.toml
+          # The same receipt in plain words, which the README quotes. It must not claim a
+          # name was checked, and it must never print an argument value.
+          $bin read --config run/ci/recorder.toml | tee run/ci/plain.txt
+          grep -q "That name was declared" run/ci/plain.txt
+          grep -q "receipts record the names" run/ci/plain.txt
           # And the published reader itself, as an outsider would run it, so a change on
           # either side of the path dependency shows up here.
           tail -1 run/ci/receipts.jsonl > run/ci/tip.json
