@@ -36,7 +36,23 @@ unchanged, so your application does not change. `verify` checks a receipt using 
 published reader's own code, so the answer you get is the answer anybody else gets. The
 README walks the whole thing with real output.
 
-## What is new in 0.1.9
+## What is new in 0.1.10
+
+**This release carries everything that was meant to go out as 0.1.9, which was never
+published.** Nothing was ever released under that version: the build failed before it
+could publish anything, so no file, checksum or signature has ever existed for it. The
+tag is left where it is rather than moved, because a version pointing at one commit
+should not later point at another. What follows describes the program in this release.
+
+**What stopped 0.1.9.** This release fixes the release steps, not the recorder. The
+recorder's compiler version is now fixed in the repository so that everyone building it
+uses the same one, and the step that prepares a Linux build was preparing a different
+one, so the two Linux downloads could not be built at all. The Windows downloads were
+never affected. The step now names the compiler it is preparing and then checks that the
+preparation worked, rather than reporting success and leaving the build to discover
+otherwise.
+
+## What is new in 0.1.9, and is in this release
 
 **A call too large to read now leaves a receipt.** A send whose body is larger than the
 gateway reads is not understood, so your rules cannot be evaluated for it, and your fail
