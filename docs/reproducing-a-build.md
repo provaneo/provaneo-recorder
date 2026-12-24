@@ -6,7 +6,7 @@ you that the file came from the source you can read. The only thing that tells y
 is building it yourself and getting the same bytes.
 
 **This page is a method and a record of what we measured. It is not a claim.** As of
-v0.1.11 we cannot get two builds of one commit to agree, so nothing here promises that
+v0.1.12 we cannot get two builds of one commit to agree, so nothing here promises that
 following these steps gives you our bytes. Any claim on this page would be a workflow that
 compares a rebuild against the published download and fails on a difference, named with
 its digest, rather than a sentence.
@@ -49,7 +49,7 @@ sudo apt-get install -y musl-tools        # or your system's equivalent
 
 # 2. The source, at the tag you are checking, with the record format beside it.
 mkdir ~/provaneo && cd ~/provaneo
-git clone --branch v0.1.11 https://github.com/provaneo/provaneo-recorder
+git clone --branch v0.1.12 https://github.com/provaneo/provaneo-recorder
 git clone --branch v0.1.12 https://github.com/provaneo/provaneo-receipt
 
 # 3. Build.

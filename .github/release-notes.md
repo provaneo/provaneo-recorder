@@ -34,6 +34,14 @@ Or `provaneo-recorder read` in place of the last one, for the same receipt in se
 
 There is no Mac archive in this release. On a Mac, build from source, which is one command.
 
+## What is new in 0.1.12
+
+**Eleven sentences in the guides now say what the program does.** Each was true when it was written and was left behind by a change: the guide said a call too large to read leaves no receipt, when it leaves one in both fail modes; the help for the body cap named only one of the two things that can happen to such a call; the configuration guide still said the policy engine had not shipped; the quickstart sent a reader to a guide for why naming a different person per request was impossible, which that guide says is possible with a gateway; and the README said no argument value is ever recorded, when a facet you declare yourself can record part of one. The honest sentence, which the configuration guide already carried, is that the recorder puts no value in a receipt on its own.
+
+**`trust-root` describes itself.** The command had no description at all and every one of its flags was undescribed, while `init`'s description opened with a sentence about `trust-root`.
+
+**A correction cannot quietly come back.** Every sentence corrected above is listed in `.github/wording-check.py` with what was wrong about it, and both the tests and the release refuse to run if one reappears. Finding these takes reading each document against the running program, which is slow; losing one to a copied paragraph would be quick.
+
 ## What is new in 0.1.11
 
 **`read` said a refused call had not been blocked.** `read` is the view for somebody who is not an engineer, and for a call too large to read that your settings refused, it said your rules were not evaluated so nothing was blocked. The call had been blocked: it was refused with a 413 and the server never saw it. The receipt itself was right in both directions and still is, and so was `verify`. It was the sentence that contradicted them, which is worse in that view than in any other, because the reader cannot check the fields underneath. Both sentences now lead with the body being too large to read, which is the reason for everything else on the receipt, and then say which way the call went.

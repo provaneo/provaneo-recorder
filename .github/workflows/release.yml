@@ -105,6 +105,14 @@ jobs:
           fi
           echo "$tag matches the crate version."
 
+      # Before anything is built, like the version check above it. A release carries the
+      # guides inside every archive, so a corrected sentence that has come back ships to
+      # everyone who downloads it and is then only fixable by another release.
+      - name: No corrected sentence has come back
+        shell: bash
+        working-directory: provaneo-recorder
+        run: python3 .github/wording-check.py .
+
       # musl-gcc links the C dependencies against musl instead of the runner's glibc. It
       # is the native compiler on each runner, so the same two lines serve x86_64 and
       # arm64.

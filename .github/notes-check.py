@@ -66,12 +66,33 @@ def unwrapped(notes: str) -> None:
         previous = "" if not stripped or stripped.startswith(("#", "-", "*", ">", "|", "<")) else stripped
 
 
+def newest_section(notes: str, version: str) -> None:
+    """The newest `What is new in X` heading must be the version being published.
+
+    This is what stops a correction already written up from being left out of the release
+    that was supposed to carry it: the entry is written into the notes when the work is
+    done, and the release of that version then cannot go out without it. It also catches
+    the opposite mistake, notes describing a version nobody is publishing.
+    """
+    headings = re.findall(r"^## What is new in ([0-9][^\s]*)\s*$", notes, re.M)
+    if not headings:
+        sys.exit("the notes have no `What is new in <version>` section")
+    plain = version[1:] if version.startswith("v") else version
+    if headings[0] != plain:
+        sys.exit(
+            f"the newest section of the notes is {headings[0]} and this release is "
+            f"{plain}. Either the notes are missing this version's entry, or a section "
+            "was written for a version that is not being published."
+        )
+
+
 def main() -> None:
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     version, notes_path, directory = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
     notes = pathlib.Path(notes_path).read_text(encoding="utf-8")
     unwrapped(notes)
+    newest_section(notes, version)
     names = listed(notes, version)
     present = sorted(p.name for p in directory.iterdir() if p.is_file())
 
@@ -85,7 +106,7 @@ def main() -> None:
         sys.exit(1)
     print(
         f"{len(names)} files published, the notes describe those files and no others, "
-        "and no paragraph in them is wrapped."
+        "no paragraph in them is wrapped, and the newest section is this version's."
     )
 
 

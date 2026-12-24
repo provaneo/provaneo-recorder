@@ -59,6 +59,14 @@ jobs:
           python3 .github/dependency-review.py
           python3 .github/sbom.py 0.0.0-check "$RUNNER_TEMP/sbom.cdx.json"
 
+      # A sentence we have already corrected coming back is not a hypothetical: these
+      # were found by reading documents against the binary, which is slow, and an older
+      # paragraph copied forward would reintroduce one silently. This runs on a branch so
+      # it is a failing check in review rather than a published page a reader has to find.
+      - name: No corrected sentence has come back
+        working-directory: provaneo-recorder
+        run: python3 .github/wording-check.py .
+
       - name: Format
         working-directory: provaneo-recorder
         run: cargo fmt --check
