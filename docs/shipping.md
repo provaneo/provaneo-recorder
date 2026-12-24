@@ -54,9 +54,10 @@ Three things this does not do, so that nothing here is read as more than it says
 - **It is not stored.** The short-lived token stays in memory. A restart costs one
   request for a new one.
 
-Your collector has to offer the exchange. `POST /v1/token` with the long-lived token
-and `{"tenant":"<your tenant>"}`, answering `{"token": "...", "expires_in": 3600}`, is
-the whole contract.
+The ledger you ship to has to offer the exchange, and `token_endpoint` is whichever
+address it documents for it. The contract is one request: the long-lived token in the
+authorization header and `{"tenant":"<your tenant>"}` as the body, answered with
+`{"token": "...", "expires_in": 3600}`.
 
 ## Running it
 
