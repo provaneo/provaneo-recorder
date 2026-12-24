@@ -1,5 +1,10 @@
 # Provaneo recorder
 
+A signed, checkable record of what your agent did, written as it happens.
+Free and open source, Apache-2.0. No account, no key from us, no network call.
+You need five minutes and an agent that calls tools over
+[MCP](https://modelcontextprotocol.io).
+
 Your agent went off and did things: moved files, sent a message, spent money, changed a
 setting somewhere. You would like to know exactly what it did, and be able to show somebody
 else, next week, that your account of it is the real one.
@@ -15,13 +20,12 @@ Three words carry it: connect, record, check.
 
 ## Try it in five minutes
 
-You need a folder, the recorder, and an agent that calls tools over
-[MCP](https://modelcontextprotocol.io). Nothing else: no account, no key from us, no
-network call at any point.
+Five steps, three of them commands.
 
-**1. Get it.** Download the archive for your machine from the releases page and unpack
-it. There is one file in it, `provaneo-recorder`. Put it on your path, or call it by its
-full path below.
+**1. Get it.** Download the archive for your machine from
+[the latest release](https://github.com/provaneo/provaneo-recorder/releases/latest) and
+unpack it. There is one file in it, `provaneo-recorder`. Put it on your path, or call it
+by its full path below.
 
 **2. Set the folder up.**
 
@@ -55,6 +59,10 @@ tool server. Put the recorder in front of it, with your own command after the `-
 ```
 provaneo-recorder tap --config recorder.toml -- node server.mjs
 ```
+
+If you have no tool server of your own yet, the archive you unpacked in step 1 carries
+one. Use `node examples/mcp-echo-server.mjs` as the command above and you will have
+receipts to look at without touching anything you own.
 
 In a client that keeps its servers in a configuration file, the same change looks like
 this:
@@ -177,7 +185,9 @@ you get here and the answer a customer, an auditor or a stranger gets are the sa
 
 To let somebody else check a receipt, send them the receipt, the `trust-root.json` that
 `init` wrote, and nothing else. That file holds public keys only. They check it with the
-published reader on their own machine:
+published reader on their own machine. That reader is `provaneo`, a separate download from
+[provaneo-receipt's releases page](https://github.com/provaneo/provaneo-receipt/releases/latest),
+and it is not this binary:
 
 ```
 provaneo verify receipt.json --trust-root trust-root.json
