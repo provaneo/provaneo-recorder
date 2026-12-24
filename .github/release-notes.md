@@ -84,7 +84,7 @@ made between a receipt being written and its batch being anchored leaves nothing
 and anchoring bounds that window rather than removing it; a stretch nobody anchored says
 nothing; and a witness establishes that a root was shown to a party you do not control, not
 that it was shown to the world. A public transparency log would replace that trust with a
-proof and is the next step on this.
+proof, and this is not one.
 
 Checking an anchored receipt needs the reader from
 [provaneo-receipt](https://github.com/provaneo/provaneo-receipt), which gained
@@ -185,8 +185,9 @@ delivery to a collector. Measured at 1,000 tool calls a minute
 for five minutes: 11 MB of memory, and 1.25 ms added to a call at the 99th percentile,
 with the method and the machine in docs/load.md.
 
-What is not: the sidecar and library shapes, and public anchoring of a chain, which is why
-a receipt's `inclusion` line reads `not yet anchored`.
+What it does not do: it records what passes through it, so a tool an agent reaches
+another way is not recorded, and A2A over gRPC is not read. Until a batch is anchored, a
+receipt's `inclusion` line reads `not yet anchored`.
 
 Each archive holds the binary, the documentation, the examples and the licence. The
 checksums are signed by this repository's release workflow through its own identity, so

@@ -52,6 +52,12 @@ A2A gives three links and no more: `contextId` groups the conversation, `taskId`
 this piece of work, and `referenceTaskIds` names the tasks this one was built on. The
 chain in one receipt is therefore two hops, which is what that one call showed.
 
+The format allows more than that. `invocation.chain` is an ordered list of hops, and a
+reader should expect any length in it. This recorder writes the two it observed, because
+two is what one call shows it, and a longer delegation is joined across receipts
+afterwards rather than written into any one of them. So a receipt carrying two hops is not
+a truncated chain: it is the whole of what that call could be seen to contain.
+
 A delegation three agents deep is rebuilt by joining `reference_task_ids` across
 receipts, which is the only link the protocol actually provides. The adapter carries the
 identifiers and stops there. Inventing hops nobody observed would make the chain look

@@ -26,7 +26,8 @@ pub struct Context {
     pub tool_definition: Option<Value>,
     /// The principal, supplied by the deployment. MCP cannot carry one.
     pub principal: Value,
-    /// The estate the call lands in, from configuration. The join key for revocation.
+    /// The estate the call lands in, from configuration. The join key when actions are
+    /// grouped by the system they landed in.
     pub estate: String,
 }
 

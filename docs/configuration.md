@@ -20,9 +20,9 @@ as a service from another directory.
 
 | Field | Values | Notes |
 | --- | --- | --- |
-| `shape` | `tap`, `sidecar`, `gateway`, `library` | `tap` and `gateway` are built; `sidecar` runs the gateway in front of a single agent. The shape is configuration, not a separate build. |
+| `shape` | `tap`, `sidecar`, `gateway` | All three are built. `sidecar` runs the gateway in front of a single agent. The shape is configuration, not a separate build. |
 | `fail_mode` | `fail_open`, `fail_closed` | **No default.** What happens when policy cannot be evaluated at all. `fail_closed` is refused with `shape = "tap"`, because a tap can never refuse an action; it needs the gateway or sidecar shape. It changes nothing else: receipt writing is asynchronous in every shape. |
-| `estate` | any string | The system the actions land in. This is the join key a revocation plan is later built on, so it is worth agreeing on the name once. |
+| `estate` | any string | The system the actions land in. It is the join key when actions are grouped by the system they landed in, and every receipt carries it, so it is worth agreeing on the name once. |
 
 ## `[tenant]`
 

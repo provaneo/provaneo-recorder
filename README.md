@@ -351,13 +351,14 @@ is lower because a higher rate batches the work more tightly, so it is quoted wi
 rate or not at all.
 [docs/load.md](docs/load.md) and [docs/gateway.md](docs/gateway.md) have the methods.
 
-Not built yet: the sidecar and library shapes; gRPC, which is the third of A2A's three
-bindings; mirroring a checkpoint to a public transparency log, which is what would replace
-trusting the witness with a proof; and workload identity. Anchoring is off until you
-configure it, and until a batch is anchored `inclusion` reads `not yet anchored`, which is
+What this download does not do, so that nothing above is read as more than it says. It
+records what passes through it: an agent that reaches a tool another way is not recorded,
+and A2A over gRPC is not read. The person named on a receipt is declared at setup and
+checked by nothing. Anchoring is off until you configure it, and it needs a witness you
+have access to; until a batch is anchored, `inclusion` reads `not yet anchored`, which is
 the reader saying that every other check on that record is a question about the key that
-signed it. Nothing above claims otherwise, and nothing here is a promise about a
-date.
+signed it. A witness establishes that a root was shown to somebody the key holder does not
+control, which is narrower than proving it to the world.
 
 ## Licence
 

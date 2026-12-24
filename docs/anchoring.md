@@ -193,8 +193,8 @@ anchor at some point is normal and not suspicious.
 **What the witness itself says.** The witness tells you that a root was shown to a party
 the key holder does not control. It does not prove that to the world. A reader is trusting
 the witness not to have signed two histories under one log name and shown each of them to
-a different person. A public transparency log replaces that trust with a proof, and is the
-next step on this; it is not what is deployed today.
+a different person. A public transparency log replaces that trust with a proof, and this
+is not one.
 
 **Anything about whether the action was right.** An anchored receipt is evidence that a
 record has not changed. It is not evidence that the action it records was permitted,

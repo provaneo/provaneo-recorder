@@ -76,7 +76,8 @@ pub struct RecorderSection {
     pub shape: Shape,
     /// No default. See `Missing::FailMode`.
     pub fail_mode: Option<FailMode>,
-    /// The system the action lands in. The join key a revocation plan is built on.
+    /// The system the action lands in. The join key when actions are grouped by the
+    /// system they landed in.
     pub estate: String,
 }
 
@@ -89,8 +90,6 @@ pub enum Shape {
     Sidecar,
     /// Stands in the path of many agents' calls.
     Gateway,
-    /// Linked into the agent's own process.
-    Library,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
