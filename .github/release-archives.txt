@@ -1,0 +1,14 @@
+# Every archive a complete release contains: the matrix name, then the extension.
+# Two steps read this file and nothing else, so the list cannot drift from what is built.
+#  - the build job's Package step, which refuses to package a name that is not listed here
+#  - the publish job, which refuses to write checksums while one of these is absent
+# Add a build leg to the matrix and its line here in the same commit.
+# INSTALL.md names these archives to the reader and tells them which one to take, so
+# a line removed here is a download promised there that will not exist. Change that
+# page in the same commit; nothing checks it for you.
+linux-x86_64 tar.gz
+linux-arm64 tar.gz
+macos-x86_64 tar.gz
+macos-arm64 tar.gz
+windows-x86_64 zip
+windows-arm64 zip

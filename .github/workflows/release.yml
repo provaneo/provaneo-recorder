@@ -160,6 +160,24 @@ jobs:
             tar -czf "$dir.tar.gz" "$dir"
           fi
 
+      # The same list the publish job checks against, read here so that adding a build leg
+      # without listing it fails in the leg itself rather than silently shipping six of
+      # seven archives.
+      - name: This leg's archive is one a release is supposed to carry
+        shell: bash
+        working-directory: provaneo-recorder
+        run: |
+          set -euo pipefail
+          ext=tar.gz
+          [ "${{ runner.os }}" = "Windows" ] && ext=zip
+          archive="provaneo-recorder-${{ github.ref_name }}-${{ matrix.name }}.$ext"
+          [ -f "$archive" ] || { echo "$archive was not built" >&2; exit 1; }
+          grep -qx "${{ matrix.name }} $ext" .github/release-archives.txt || {
+            echo "${{ matrix.name }} $ext is not listed in .github/release-archives.txt," >&2
+            echo "so the publish job will not expect it. Add it there in this commit." >&2
+            exit 1
+          }
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
@@ -179,6 +197,31 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+
+      # A starved runner does not fail this release. `macos-arm64` is continue-on-error,
+      # because it is cross-built on a machine that cannot run what it builds, so the build
+      # job can succeed with that archive missing, and the checksum step below globs the
+      # directory: without this, a short release ships a manifest that verifies perfectly
+      # and says nothing about the file that never arrived, while INSTALL.md sends Apple
+      # silicon readers to exactly that file. The flag stays; the silence does not.
+      - name: Every archive a release is supposed to carry is here
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          while read -r name ext; do
+            case "$name" in ''|'#'*) continue ;; esac
+            archive="provaneo-recorder-${{ github.ref_name }}-$name.$ext"
+            [ -f "dist/$archive" ] || missing+=("$archive")
+          done < .github/release-archives.txt
+          if [ ${#missing[@]} -ne 0 ]; then
+            echo "This release is short of ${#missing[@]} archive(s):" >&2
+            printf '  %s\n' "${missing[@]}" >&2
+            echo "Nothing has been published. Check the build job: a leg that was refused a" >&2
+            echo "machine is cancelled with no steps run, which looks like success here." >&2
+            exit 1
+          fi
+          echo "All $(grep -cv '^#\|^$' .github/release-archives.txt) archives are present."
 
       - name: Checksums
         working-directory: dist
