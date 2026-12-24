@@ -1,0 +1,19 @@
+[package]
+name = "recorder-gateway"
+description = "The gateway shape: stands in the path of agent-to-agent traffic and records every handover."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+recorder-core = { path = "../recorder-core" }
+serde_json.workspace = true
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio", "client-legacy", "http1"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "aws-lc-rs", "native-tokio", "logging"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "io-util", "signal", "sync", "macros"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "tls12"] }

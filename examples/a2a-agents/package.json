@@ -1,0 +1,10 @@
+{
+  "name": "provaneo-a2a-agents",
+  "private": true,
+  "type": "module",
+  "description": "Three small A2A agents that hand work to each other, used to check that the gateway records a live handover.",
+  "dependencies": {
+    "@a2a-js/sdk": "1.3.0",
+    "express": "^5.1.0"
+  }
+}

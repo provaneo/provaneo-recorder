@@ -14,6 +14,7 @@ use recorder_core::record::Decision;
 use recorder_core::record::{hash_of, Observed};
 use recorder_core::spool::Wrote;
 use recorder_core::{sign, time, ulid};
+use recorder_gateway::Observation;
 use recorder_policy::bundle::Bundle;
 use recorder_policy::Engine;
 use recorder_ship::transport::Http;
@@ -64,6 +65,52 @@ enum Command {
         /// The MCP server to run, after `--`.
         #[arg(last = true, required = true)]
         upstream: Vec<String>,
+    },
+    /// Record live agent-to-agent traffic by standing in its path.
+    ///
+    /// A2A runs over HTTP between two services, so there is no pipe to sit inside: to
+    /// see a handover as it happens, the recorder has to be the address the caller
+    /// sends to. It forwards every byte, including a streamed answer frame by frame,
+    /// and writes a signed receipt for each handover that goes through it.
+    Gateway {
+        #[arg(long)]
+        config: PathBuf,
+        /// Where to listen. This is the address the calling agent is pointed at.
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        listen: String,
+        /// The agent being called, as a URL. A path here is used as a prefix in front
+        /// of the caller's own path.
+        #[arg(long)]
+        upstream: String,
+        /// The request header that names who a call is made for, such as
+        /// `X-Provaneo-Principal`. Without it, every receipt of this run carries the
+        /// principal from the configuration file. Either way the name is declared and
+        /// not checked: A2A carries no human identity.
+        #[arg(long)]
+        principal_header: Option<String>,
+        /// The request header that names the calling agent, for a gateway in front of
+        /// several of them.
+        #[arg(long)]
+        caller_header: Option<String>,
+        /// The calling agent's name, where there is only one.
+        #[arg(long)]
+        caller_name: Option<String>,
+        /// How much of a request body is read in order to record it. A body above this
+        /// is forwarded in full and recorded as one the gateway could not read.
+        #[arg(long, default_value_t = 16 * 1024 * 1024)]
+        max_body_bytes: usize,
+        /// How long to wait for the called agent.
+        #[arg(long, default_value_t = 30_000)]
+        timeout_ms: u64,
+        /// How often to fetch the called agent's card again. 0 fetches it once.
+        #[arg(long, default_value_t = 300)]
+        card_refresh_secs: u64,
+        /// Print the receipts that would be written and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Say nothing for each receipt. A long-running gateway should use this.
+        #[arg(long)]
+        quiet: bool,
     },
     /// Record a captured session: traffic another tool observed, one exchange a line.
     Replay {
@@ -117,6 +164,12 @@ enum Command {
         /// Your tenant identifier. It appears in every receipt and in the key id.
         #[arg(long, default_value = "my-tenant")]
         tenant: String,
+        /// Where the recorder sits. `tap` forwards an MCP server's bytes untouched and
+        /// can never refuse a call. `gateway` is the address agents send to, and `sidecar`
+        /// is the same thing in front of a single agent; both can refuse a call, which is
+        /// what makes `--fail-mode closed` mean anything.
+        #[arg(long, default_value = "tap")]
+        shape: String,
         /// What happens when policy cannot be evaluated at all: `open` lets the action
         /// through and says so in the receipt, `closed` refuses it and says so.
         #[arg(long)]
@@ -239,19 +292,21 @@ fn run() -> Result<(), String> {
             dir,
             estate,
             tenant,
+            shape,
             fail_mode,
             when_full,
             principal,
             force,
-        } => init(
-            &dir,
-            &estate,
-            &tenant,
+        } => init(InitArgs {
+            dir,
+            estate,
+            tenant,
+            shape,
             fail_mode,
             when_full,
-            principal.as_deref(),
+            principal,
             force,
-        ),
+        }),
         Command::Verify { config, receipt } => verify_cmd(&config, receipt.as_deref()),
         Command::Read { config, receipt } => read_cmd(&config, receipt.as_deref()),
         Command::TrustRoot {
@@ -307,6 +362,33 @@ fn run() -> Result<(), String> {
             capture,
             dry_run,
         } => replay(Config::load(&config)?, &capture, dry_run),
+        Command::Gateway {
+            config,
+            listen,
+            upstream,
+            principal_header,
+            caller_header,
+            caller_name,
+            max_body_bytes,
+            timeout_ms,
+            card_refresh_secs,
+            dry_run,
+            quiet,
+        } => gateway(
+            Config::load(&config)?,
+            GatewayArgs {
+                listen,
+                upstream,
+                principal_header,
+                caller_header,
+                caller_name,
+                max_body_bytes,
+                timeout_ms,
+                card_refresh_secs,
+                dry_run,
+                quiet,
+            },
+        ),
     }
 }
 
@@ -657,15 +739,32 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
 /// Two questions have no default anywhere in this product, because both decide what happens
 /// to somebody else's traffic and somebody else's evidence. `init` asks them in plain words
 /// and refuses to guess.
-fn init(
-    dir: &std::path::Path,
-    estate: &str,
-    tenant: &str,
+/// What the operator typed for `init`, kept together so the dispatch stays legible.
+struct InitArgs {
+    dir: PathBuf,
+    estate: String,
+    tenant: String,
+    shape: String,
     fail_mode: Option<String>,
     when_full: Option<String>,
-    principal: Option<&str>,
+    principal: Option<String>,
     force: bool,
-) -> Result<(), String> {
+}
+
+fn init(args: InitArgs) -> Result<(), String> {
+    let InitArgs {
+        ref dir,
+        ref estate,
+        ref tenant,
+        ref shape,
+        fail_mode,
+        when_full,
+        ref principal,
+        force,
+    } = args;
+    let dir: &std::path::Path = dir;
+    let (estate, tenant, shape) = (estate.as_str(), tenant.as_str(), shape.as_str());
+    let principal = principal.as_deref();
     let (Some(fail_mode), Some(when_full)) = (fail_mode, when_full) else {
         eprintln!(
             "Two choices are yours to make, and the recorder will not make them for you.\n\
@@ -673,9 +772,11 @@ fn init(
              1. What happens when your rules cannot be evaluated at all?\n\
              \x20  --fail-mode open     the action goes ahead and the receipt says the rules\n\
              \x20                       were not evaluated. Nothing is ever blocked.\n\
-             \x20  --fail-mode closed   the action is refused and the receipt says why. This\n\
-             \x20                       needs a shape that can refuse a call, which a tap\n\
-             \x20                       cannot, so `init` does not offer it yet.\n\
+             \x20  --fail-mode closed   the action is refused and the receipt says why. Only\n\
+             \x20                       with --shape gateway or sidecar, because a tap\n\
+             \x20                       cannot refuse a call. Think about it before you\n\
+             \x20                       choose it: it stops your own agents when the rules\n\
+             \x20                       cannot be read.\n\
              \n\
              2. What happens when the spool fills up?\n\
              \x20  --when-full keep-oldest  new receipts are lost and the history is kept.\n\
@@ -688,20 +789,31 @@ fn init(
         return Err("both choices are needed".into());
     };
 
+    let mediates = match shape {
+        "tap" => false,
+        "gateway" | "sidecar" => true,
+        other => {
+            return Err(format!(
+                "--shape is tap, gateway or sidecar, not `{other}`. tap records an MCP \
+                 server's traffic without standing in its path; gateway and sidecar are the \
+                 address agents send to."
+            ))
+        }
+    };
     let fail_mode = match fail_mode.as_str() {
         "open" => "fail_open",
-        // init only ever writes the tap shape, and a tap cannot refuse an action, so the
-        // pair is refused here rather than written into a file that will not load.
-        "closed" => {
+        // A tap cannot refuse an action, so the pair is refused here rather than written
+        // into a file that will not load.
+        "closed" if !mediates => {
             return Err(
-                "init sets up the tap shape, and `--fail-mode closed` means the action is \
-                 refused when your rules cannot be evaluated. A tap can never refuse an \
-                 action, so that pair would promise a stop it cannot make. Use `--fail-mode \
-                 open` here. Closing the gate needs the sidecar or gateway shape, which is \
-                 not built yet."
+                "`--fail-mode closed` means the call is refused when your rules cannot be \
+                 evaluated, and a tap can never refuse a call, so that pair would promise a \
+                 stop it cannot make. Use `--fail-mode open` with a tap, or `--shape gateway` \
+                 if you want a shape that can close."
                     .into(),
             )
         }
+        "closed" => "fail_closed",
         other => return Err(format!("--fail-mode is open or closed, not `{other}`")),
     };
     let overflow = match when_full.as_str() {
@@ -802,12 +914,23 @@ fn init(
             .to_string(),
     };
 
+    let shape_note = match shape {
+        "gateway" => {
+            "gateway is the address agents send to. It forwards every byte, and it \
+                      can refuse a call."
+        }
+        "sidecar" => {
+            "sidecar is the address one agent sends to. It forwards every byte, and \
+                      it can refuse a call."
+        }
+        _ => "tap forwards every byte untouched and can never refuse or alter a call.",
+    };
     let config = format!(
         r#"schema = "recorder/v1"
 
 [recorder]
-# tap forwards every byte untouched and can never refuse or alter a call.
-shape = "tap"
+# {shape_note}
+shape = "{shape}"
 estate = "{estate}"
 # Chosen by you with --fail-mode. There is no default for this anywhere.
 fail_mode = "{fail_mode}"
@@ -840,8 +963,17 @@ overflow = "{overflow}"
         ),
     }
     eprintln!();
-    eprintln!("Put the recorder in front of the tool server your agent calls:");
-    eprintln!("  provaneo-recorder tap --config recorder.toml -- <your server command>");
+    if mediates {
+        eprintln!("Put the recorder in front of the agent your agents call, and point them");
+        eprintln!("at the recorder instead of at it:");
+        eprintln!(
+            "  provaneo-recorder gateway --config recorder.toml \\\n    --listen \
+             127.0.0.1:8080 --upstream https://<the agent they call>"
+        );
+    } else {
+        eprintln!("Put the recorder in front of the tool server your agent calls:");
+        eprintln!("  provaneo-recorder tap --config recorder.toml -- <your server command>");
+    }
     eprintln!("Then read the receipt it wrote:");
     eprintln!("  provaneo-recorder verify");
     Ok(())
@@ -1387,4 +1519,253 @@ fn ship_settings(config: &Config) -> Result<Settings, String> {
         backoff_initial_ms: ship.backoff_initial_ms,
         backoff_max_ms: ship.backoff_max_ms,
     })
+}
+
+/// What the operator typed for the gateway, kept together so the dispatch stays legible.
+struct GatewayArgs {
+    listen: String,
+    upstream: String,
+    principal_header: Option<String>,
+    caller_header: Option<String>,
+    caller_name: Option<String>,
+    max_body_bytes: usize,
+    timeout_ms: u64,
+    card_refresh_secs: u64,
+    dry_run: bool,
+    quiet: bool,
+}
+
+/// What the gateway needs from the recorder: the rules, and somewhere to put what it saw.
+///
+/// The decision is made here, in the path of the call, because a decision that arrives
+/// after the call has gone cannot be acted on. The receipt is written somewhere else, off
+/// the path, because a receipt that the caller waits for makes a slow disk into a slow
+/// agent.
+struct GatewayHooks {
+    engine: Option<Engine>,
+    fallback: Option<Decision>,
+    tx: SyncSender<Observation>,
+    overflow: Overflow,
+    behind: Arc<AtomicU64>,
+    stopped: Arc<AtomicBool>,
+}
+
+impl recorder_gateway::Hooks for GatewayHooks {
+    fn decide(&self, observed: &Observed) -> Option<Decision> {
+        decide(self.engine.as_ref(), self.fallback.as_ref(), observed)
+    }
+
+    fn record(&self, observation: Observation) {
+        if self.stopped.load(Ordering::Relaxed) {
+            return;
+        }
+        // try_send, never send: see the same decision in the tap. An observation that
+        // cannot be handed over is dropped and counted, because it holds no sequence
+        // number and so leaves no mark of its own in the chain.
+        if let Err(TrySendError::Full(_)) = self.tx.try_send(observation) {
+            let n = self.behind.fetch_add(1, Ordering::Relaxed) + 1;
+            if self.overflow == Overflow::Stop {
+                self.stopped.store(true, Ordering::Relaxed);
+                eprintln!(
+                    "provaneo-recorder: the writer cannot keep up and overflow is `stop`, so \
+                     recording has stopped. Traffic is still being forwarded untouched."
+                );
+            } else if n == 1 {
+                eprintln!(
+                    "provaneo-recorder: the writer cannot keep up. Observations are being \
+                     dropped before they reach the chain, so they leave no sequence number \
+                     behind. This is what anchoring exists for."
+                );
+            }
+        }
+    }
+
+    fn note(&self, note: &str) {
+        eprintln!("provaneo-recorder: {note}");
+    }
+}
+
+fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
+    if config.recorder.shape != Shape::Gateway && config.recorder.shape != Shape::Sidecar {
+        return Err(format!(
+            "this configuration is for the {:?} shape, and `gateway` stands in the path of \
+             traffic. Set shape = \"gateway\" (many callers) or \"sidecar\" (one), which is \
+             also what lets this configuration choose fail_closed and enforced policy.",
+            config.recorder.shape
+        ));
+    }
+    let listen: std::net::SocketAddr = args
+        .listen
+        .parse()
+        .map_err(|e| format!("--listen {}: {e}", args.listen))?;
+    let upstream: hyper::Uri = args
+        .upstream
+        .parse()
+        .map_err(|e| format!("--upstream {}: {e}", args.upstream))?;
+    if upstream.authority().is_none() {
+        return Err(format!(
+            "--upstream {} has no host. It is the address of the agent being called, such \
+             as https://invoice-agent.internal or http://127.0.0.1:41241/a2a.",
+            args.upstream
+        ));
+    }
+    match upstream.scheme_str() {
+        Some("http") | Some("https") => {}
+        _ => {
+            return Err(format!(
+                "--upstream {} must start with http:// or https://",
+                args.upstream
+            ))
+        }
+    }
+
+    let (engine, fallback) = engine_for(&config)?;
+    let mut chain = Chain::open(&config)?;
+    let dry_run = args.dry_run;
+    let quiet = args.quiet;
+
+    if dry_run {
+        eprintln!("provaneo-recorder: dry run. Receipts are printed and nothing is written.");
+    } else {
+        configuration_receipt(
+            &mut chain,
+            &config,
+            &[args.listen.clone(), args.upstream.clone()],
+            engine.as_ref(),
+            fallback.as_ref(),
+        )?;
+    }
+
+    let (tx, rx) = sync_channel::<Observation>(QUEUE);
+    let writer = thread::spawn(move || {
+        let mut gaps = 0u64;
+        let mut missing: Option<(u64, u64)> = None;
+        for observation in rx {
+            if dry_run {
+                eprintln!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &chain.preview(&observation.observed, observation.decision.as_ref())
+                    )
+                    .expect("a receipt serialises")
+                );
+                continue;
+            }
+            match chain.record(&observation.observed, observation.decision.as_ref()) {
+                Ok(recorded) => match recorded.wrote {
+                    Wrote::Appended => {
+                        if !quiet {
+                            eprintln!(
+                                "provaneo-recorder: receipt {} sequence {} {}",
+                                recorded.receipt["receipt_id"].as_str().unwrap_or("?"),
+                                recorded.sequence,
+                                recorded.digest
+                            );
+                        }
+                    }
+                    Wrote::Dropped(policy) => {
+                        gaps += 1;
+                        missing = Some(match missing {
+                            None => (recorded.sequence, recorded.sequence),
+                            Some((first, last)) => {
+                                (first.min(recorded.sequence), last.max(recorded.sequence))
+                            }
+                        });
+                        eprintln!(
+                            "provaneo-recorder: spool full. The receipt at sequence {} was \
+                             dropped, because you chose {}, so it is missing from the spool.",
+                            recorded.sequence,
+                            chosen(policy)
+                        );
+                    }
+                },
+                Err(e) => eprintln!("provaneo-recorder: receipt not written: {e}"),
+            }
+        }
+        if let Some((first, last)) = missing {
+            report_missing(first, last, gaps);
+        }
+        chain
+    });
+
+    let behind = Arc::new(AtomicU64::new(0));
+    let hooks: Arc<dyn recorder_gateway::Hooks> = Arc::new(GatewayHooks {
+        engine,
+        fallback,
+        tx,
+        overflow: config.overflow(),
+        behind: Arc::clone(&behind),
+        stopped: Arc::new(AtomicBool::new(false)),
+    });
+
+    let settings = recorder_gateway::Settings {
+        listen,
+        upstream,
+        estate: config.recorder.estate.clone(),
+        principal: principal(&config),
+        principal_header: args.principal_header,
+        caller_header: args.caller_header,
+        caller_name: args.caller_name,
+        enforce: config.policy.mode == recorder_core::config::PolicyMode::Enforced,
+        fail_closed: config.fail_mode() == FailMode::FailClosed,
+        max_body_bytes: args.max_body_bytes,
+        upstream_timeout_ms: args.timeout_ms,
+        card_refresh_secs: args.card_refresh_secs,
+    };
+
+    let counters = recorder_gateway::serve(settings, Arc::clone(&hooks))?;
+    // The last sender goes with the hooks, and the writer stops when it does.
+    drop(hooks);
+    let chain = writer.join().map_err(|_| "the writer thread failed")?;
+
+    let count = |n: &AtomicU64| n.load(Ordering::Relaxed);
+    eprintln!(
+        "provaneo-recorder: {} request{} forwarded, {} handover{} observed, {} not a send.",
+        count(&counters.forwarded),
+        plural(count(&counters.forwarded)),
+        count(&counters.observed),
+        plural(count(&counters.observed)),
+        count(&counters.passed_through),
+    );
+    if count(&counters.refused) > 0 {
+        eprintln!(
+            "provaneo-recorder: {} call{} were refused by your own rules and never reached \
+             the called agent.",
+            count(&counters.refused),
+            plural(count(&counters.refused)),
+        );
+    }
+    if count(&counters.above_cap) > 0 {
+        eprintln!(
+            "provaneo-recorder: {} request{} had a body larger than --max-body-bytes. They \
+             were forwarded in full and are not in the record.",
+            count(&counters.above_cap),
+            plural(count(&counters.above_cap)),
+        );
+    }
+    if count(&counters.unreachable) > 0 {
+        eprintln!(
+            "provaneo-recorder: the called agent could not be reached {} time{}.",
+            count(&counters.unreachable),
+            plural(count(&counters.unreachable)),
+        );
+    }
+    if !dry_run {
+        eprintln!(
+            "provaneo-recorder: {} receipt{} written, {} dropped, head {}",
+            chain.spool().written(),
+            plural(chain.spool().written()),
+            chain.spool().dropped(),
+            chain.head()
+        );
+        let behind = behind.load(Ordering::Relaxed);
+        if behind > 0 {
+            eprintln!(
+                "provaneo-recorder: {behind} observation(s) never reached the chain, because \
+                 the writer could not keep up. They hold no sequence number, so the chain \
+                 cannot show them."
+            );
+        }
+    }
+    Ok(())
 }

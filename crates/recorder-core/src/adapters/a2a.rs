@@ -42,10 +42,23 @@ pub struct Pair<'a> {
 
 /// The methods that hand work to another agent. Reading a task's state is not an action:
 /// it is somebody asking how the action went.
+///
+/// Four of the six spellings are JSON-RPC and gRPC, where the operation is named in the
+/// message. The other two are the HTTP+JSON binding, where the operation is the path:
+/// `POST /message:send` and `POST /message:stream`. A caller of this function that read
+/// the operation from a path passes the path's own spelling, so that the record says
+/// which binding was used rather than a normalised name that was never on the wire.
 pub fn is_send(message: &Value) -> bool {
     matches!(
         message.get("method").and_then(Value::as_str),
-        Some("message/send" | "message/stream" | "SendMessage" | "SendStreamingMessage")
+        Some(
+            "message/send"
+                | "message/stream"
+                | "SendMessage"
+                | "SendStreamingMessage"
+                | "message:send"
+                | "message:stream"
+        )
     )
 }
 
@@ -57,13 +70,63 @@ pub fn observe(context: &Context, pair: &Pair<'_>) -> Result<Observed, String> {
     let params = pair.request.get("params").cloned().unwrap_or(json!({}));
     let message = params.get("message").cloned().unwrap_or(json!({}));
 
-    Ok(Observed {
+    let mut observed = Observed {
         action: action(context, method, &message, &params),
         principal: context.principal.clone(),
         agent: agent(context),
         invocation: invocation(context, &message),
         outcome: outcome(pair),
-    })
+    };
+    if let Some(response) = pair.response {
+        note_answered_ids(&mut observed, response);
+    }
+    Ok(observed)
+}
+
+/// Fill in what only the answer could tell us.
+///
+/// A mediating shape sees the request first and the answer later, and two things are
+/// only knowable from the answer: how the work went, and the task's identifier where the
+/// caller did not name one. A fresh delegation has no task id in the request, because
+/// the called agent is the one that assigns it, so without this a live record of a new
+/// task could not be joined to the receipts that reference it later. The id is read off
+/// the wire, not invented: where the answer does not carry one, none is recorded.
+pub fn answered(observed: &mut Observed, pair: &Pair<'_>) {
+    observed.outcome = outcome(pair);
+    if let Some(response) = pair.response {
+        note_answered_ids(observed, response);
+    }
+}
+
+fn note_answered_ids(observed: &mut Observed, response: &Value) {
+    let Some(result) = response.get("result") else {
+        return;
+    };
+    let task = result.get("task").unwrap_or(result);
+    if let Some(task_id) = member(task, "id") {
+        note(observed, "task_id", task_id);
+    }
+    if let Some(context_id) = member(task, "contextId").or_else(|| member(task, "context_id")) {
+        note(observed, "session_id", context_id);
+    }
+}
+
+fn member<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
+    value
+        .get(name)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+}
+
+/// Record an identifier the answer carried, and never over one the request named: where
+/// the two disagree the request's is the one the caller meant.
+pub fn note(observed: &mut Observed, field: &str, value: &str) {
+    let Some(invocation) = observed.invocation.as_object_mut() else {
+        return;
+    };
+    if !invocation.contains_key(field) {
+        invocation.insert(field.into(), json!(value));
+    }
 }
 
 fn action(context: &Context, method: &str, message: &Value, params: &Value) -> Value {
@@ -116,6 +179,12 @@ fn skill<'a>(params: &'a Value, message: &'a Value) -> Option<&'a str> {
 
 /// The kinds of part that were sent, sorted and deduplicated. Text, a file, structured
 /// data: the shape of what was handed over, never the thing itself.
+///
+/// The two revisions name the kinds differently and both are recorded as they arrived.
+/// 0.3 carried an explicit `kind` of `text`, `file` or `data`. 1.0 made the part a
+/// oneof, which ProtoJSON writes as the member itself, so a part is `text`, `raw` (file
+/// bytes, base64), `url` (a file by reference) or `data` (structured). A part naming
+/// none of them is recorded as unrecognised rather than guessed at.
 fn part_kinds(parts: &Value) -> Value {
     let mut kinds: Vec<String> = parts
         .as_array()
@@ -129,7 +198,7 @@ fn part_kinds(parts: &Value) -> Value {
                         .and_then(Value::as_str)
                         .map(str::to_string)
                         .or_else(|| {
-                            for name in ["text", "file", "data"] {
+                            for name in ["text", "raw", "url", "data", "file"] {
                                 if part.get(name).is_some() {
                                     return Some(name.to_string());
                                 }
@@ -262,7 +331,12 @@ fn string_member<'a>(value: &'a Value, camel: &str, snake: &str) -> Option<&'a s
 
 /// A task that has not reached a terminal state has an outcome nobody has observed yet.
 /// That is `unknown`, and a later receipt records where it ended up.
-fn outcome(pair: &Pair<'_>) -> Value {
+///
+/// Public because a mediating shape learns the outcome after it has already decided
+/// whether to forward the call: it observes the request, puts it to the rules, and only
+/// then sees how it went. The rest of the record is settled at the request, and this is
+/// the one member that is filled in afterwards.
+pub fn outcome(pair: &Pair<'_>) -> Value {
     let mut outcome = Map::new();
     match pair.response {
         None => {
@@ -272,7 +346,15 @@ fn outcome(pair: &Pair<'_>) -> Value {
         Some(response) => {
             if let Some(error) = response.get("error") {
                 outcome.insert("status".into(), json!("failed"));
-                outcome.insert("error_class".into(), json!("jsonrpc_error"));
+                // The HTTP+JSON binding answers an error with a status code and a body,
+                // not with a JSON-RPC error object, so the caller says which kind of
+                // error it saw. Calling an HTTP status a JSON-RPC error would be a small
+                // untruth in the one field an investigation reads first.
+                let class = error
+                    .get("class")
+                    .and_then(Value::as_str)
+                    .unwrap_or("jsonrpc_error");
+                outcome.insert("error_class".into(), json!(class));
                 if let Some(code) = error.get("code").and_then(Value::as_i64) {
                     outcome.insert("code".into(), json!(code.to_string()));
                 }
@@ -312,7 +394,11 @@ fn task_state(response: &Value) -> Option<String> {
 }
 
 /// Both spellings of every state, mapped to the three values a receipt has.
-fn classify(state: &str) -> (&'static str, Option<&'static str>) {
+///
+/// Public because a mediating shape watches a streamed task change state as the stream
+/// arrives, and the mapping from a state to an outcome must be the same one wherever
+/// the state was read.
+pub fn classify(state: &str) -> (&'static str, Option<&'static str>) {
     let plain = state
         .trim_start_matches("TASK_STATE_")
         .to_ascii_lowercase()
@@ -394,6 +480,89 @@ mod tests {
         assert_eq!(observed.action["tool"], json!("invoice.pay"));
         assert_eq!(observed.action["part_kinds"], json!(["file", "text"]));
         assert_eq!(observed.outcome["status"], json!("succeeded"));
+    }
+
+    #[test]
+    fn the_part_kinds_of_both_revisions_are_recorded_as_they_arrived() {
+        // 1.0 writes the oneof member itself; 0.3 carried an explicit discriminator.
+        let mut request = send();
+        request["params"]["message"]["parts"] = json!([
+            { "text": "do the thing" },
+            { "raw": "aGVsbG8=", "filename": "invoice.pdf", "mediaType": "application/pdf" },
+            { "url": "https://files.example.com/invoice.pdf" },
+            { "data": { "amount": 18400 } },
+            { "somethingNew": true }
+        ]);
+        let observed = observe(
+            &context(),
+            &Pair {
+                request: &request,
+                response: None,
+                latency_ms: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            observed.action["part_kinds"],
+            json!(["data", "raw", "text", "unrecognised", "url"])
+        );
+        let text = serde_json::to_string(&observed.action).unwrap();
+        assert!(!text.contains("aGVsbG8="), "{text}");
+        assert!(!text.contains("invoice.pdf"), "{text}");
+        assert!(!text.contains("18400"), "{text}");
+
+        let mut old = send();
+        old["params"]["message"]["parts"] = json!([
+            { "kind": "text", "text": "hello" },
+            { "kind": "file", "file": { "name": "invoice.pdf" } }
+        ]);
+        let observed = observe(
+            &context(),
+            &Pair {
+                request: &old,
+                response: None,
+                latency_ms: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(observed.action["part_kinds"], json!(["file", "text"]));
+    }
+
+    #[test]
+    fn the_http_json_binding_names_the_operation_by_its_path() {
+        let request = json!({
+            "method": "message:send",
+            "params": { "message": { "taskId": "task-1180", "parts": [{ "text": "go" }] } }
+        });
+        assert!(is_send(&request));
+        let observed = observe(
+            &context(),
+            &Pair {
+                request: &request,
+                response: None,
+                latency_ms: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(observed.action["method"], json!("message:send"));
+        assert_eq!(observed.invocation["task_id"], json!("task-1180"));
+    }
+
+    #[test]
+    fn an_http_error_is_not_recorded_as_a_json_rpc_one() {
+        let request = send();
+        let response = json!({ "error": { "code": 503, "class": "http_error" } });
+        let observed = observe(
+            &context(),
+            &Pair {
+                request: &request,
+                response: Some(&response),
+                latency_ms: Some(12),
+            },
+        )
+        .unwrap();
+        assert_eq!(observed.outcome["error_class"], json!("http_error"));
+        assert_eq!(observed.outcome["code"], json!("503"));
     }
 
     #[test]

@@ -20,8 +20,8 @@ as a service from another directory.
 
 | Field | Values | Notes |
 | --- | --- | --- |
-| `shape` | `tap`, `sidecar`, `gateway`, `library` | `tap` is built. The shape is configuration, not a separate build. |
-| `fail_mode` | `fail_open`, `fail_closed` | **No default.** What happens when policy cannot be evaluated at all. `fail_closed` is refused with `shape = "tap"`, because a tap can never refuse an action, so it waits on the sidecar or gateway shape. It changes nothing else: receipt writing is asynchronous in both. |
+| `shape` | `tap`, `sidecar`, `gateway`, `library` | `tap` and `gateway` are built; `sidecar` runs the gateway in front of a single agent. The shape is configuration, not a separate build. |
+| `fail_mode` | `fail_open`, `fail_closed` | **No default.** What happens when policy cannot be evaluated at all. `fail_closed` is refused with `shape = "tap"`, because a tap can never refuse an action; it needs the gateway or sidecar shape. It changes nothing else: receipt writing is asynchronous in every shape. |
 | `estate` | any string | The system the actions land in. This is the join key a revocation plan is later built on, so it is worth agreeing on the name once. |
 
 ## `[tenant]`
@@ -86,12 +86,15 @@ recorder does not authenticate anybody and cannot: MCP carries no human identity
 A receipt therefore says who the operator declared the agent was acting for, which is a
 weaker and more honest claim than knowing who it was.
 
-**One name covers the whole run.** Every receipt from one recorder process carries the same
-principal, because it comes from this file and the file is read once at startup. Naming a
-different person per request is not possible today. It needs the agent to pass the identity
-in the call, which no protocol the recorder speaks has a place for yet, or a deployment
-shape that sits where the identity already is, such as the gateway shape, which is not
-built. If you run one agent per person, run one recorder per agent and the names are right.
+**One name covers the whole run, in the tap.** Every receipt from one tap carries the same
+principal, because it comes from this file and the file is read once at startup. If you run
+one agent per person, run one recorder per agent and the names are right.
+
+**The gateway can be told per request.** `gateway --principal-header X-Provaneo-Principal`
+records the name the call carried, with `declared_by` naming the header it came from, and
+falls back to this file when a call carries none. Without the flag the header is ignored,
+so a header nobody configured can never become a principal. It is still declared and still
+not authenticated. See [gateway.md](gateway.md).
 
 **Leave it out rather than guess.** With no `--for`, the receipt says `system`, meaning
 nobody was named, and that absence is itself a finding. A wrong name in an incident report

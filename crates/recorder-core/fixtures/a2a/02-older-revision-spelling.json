@@ -52,6 +52,7 @@
         }
       ],
       "session_id": "ctx-aa1",
+      "task_id": "task-2002",
       "trigger": "user_message"
     },
     "outcome": {

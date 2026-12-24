@@ -2,7 +2,13 @@
 # to the record's shape is a change in one place. Clone provaneo-receipt beside this one.
 
 [workspace]
-members = ["crates/recorder-core", "crates/policy", "crates/ship", "crates/recorder"]
+members = [
+    "crates/recorder-core",
+    "crates/policy",
+    "crates/ship",
+    "crates/gateway",
+    "crates/recorder",
+]
 resolver = "2"
 
 [workspace.package]

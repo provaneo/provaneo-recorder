@@ -232,16 +232,27 @@ is sent anywhere. If you want them collected somewhere central, `ship` sends the
 endpoint you name, in its own pass, so recording never waits for a network. See
 [docs/shipping.md](docs/shipping.md).
 
-Two protocols are recorded today: MCP over stdio, and A2A from a captured exchange. What
-each one records, field by field, is in [docs/mcp.md](docs/mcp.md) and
-[docs/a2a.md](docs/a2a.md).
+The other shape is a **gateway**, for one agent handing work to another. A2A runs over
+HTTP between two services, so there is no pipe to sit inside: the recorder becomes the
+address the caller sends to, forwards every byte, passes a streamed answer back frame by
+frame, and writes a receipt for each handover. Unlike the tap it *can* refuse a call,
+which is why it is the shape where enforced policy and `fail_closed` mean anything, and
+why `init` asks that question separately. Added round trip at 1,000 handovers a second:
+0.43 ms at the 99th percentile, 9 MB resident. See [docs/gateway.md](docs/gateway.md).
+
+Two protocols are recorded today: MCP over stdio, and A2A live through the gateway or
+from a captured exchange. What each one records, field by field, is in
+[docs/mcp.md](docs/mcp.md) and [docs/a2a.md](docs/a2a.md).
 
 ## What it can and cannot see
 
-It records the tool calls that pass through it, and nothing else. An agent that reaches a
-system another way, through a library it imported or an HTTP call of its own, is not
-recorded, because the recorder never saw it. What you put the recorder in front of is what
-gets receipts.
+It records the tool calls and agent-to-agent handovers that pass through it, and nothing
+else. An agent that reaches a system another way, through a library it imported or an
+HTTP call of its own, is not recorded, because the recorder never saw it. What you put the
+recorder in front of is what gets receipts. With the gateway there is one more way to go
+around it, and it is worth knowing: an A2A client sends to the address the called agent's
+card publishes, so that card has to publish the recorder's address. See
+[docs/gateway.md](docs/gateway.md).
 
 It can also lose one, in two different ways, and they are not equally visible. Whatever is
 lost is counted either way, and the count is printed at the end of the run alongside what
@@ -292,20 +303,24 @@ nor approve of them. See [docs/policy.md](docs/policy.md).
 | [docs/configuration.md](docs/configuration.md) | Every key in `recorder.toml` |
 | [docs/mcp.md](docs/mcp.md) | What is recorded from MCP traffic |
 | [docs/a2a.md](docs/a2a.md) | What is recorded from A2A exchanges |
+| [docs/gateway.md](docs/gateway.md) | Recording one agent handing work to another, live |
 | [docs/policy.md](docs/policy.md) | Policy bundles and what a decision records |
 | [docs/shipping.md](docs/shipping.md) | Sending receipts to a collector |
 | [docs/load.md](docs/load.md) | What it costs under load, and how that was measured |
 
 ## State of the work
 
-Working today: the MCP tap, A2A from captures, policy evaluation, the signed hash chain,
-`verify`, and delivery to a collector. Measured at 1,000 actions a minute for five
-minutes: 11 MB resident, about 1 millisecond added to a tool call at the 99th percentile,
-nothing dropped. [docs/load.md](docs/load.md) has the method.
+Working today: the MCP tap, the A2A gateway, A2A from captures, policy evaluation, the
+signed hash chain, `verify`, and delivery to a collector. The tap, measured at 1,000
+actions a minute for five minutes: 11 MB resident, about 1 millisecond added to a tool
+call at the 99th percentile, nothing dropped. The gateway, measured at 1,000 handovers a
+second: 9 MB resident, 0.43 ms added at the 99th percentile, nothing dropped.
+[docs/load.md](docs/load.md) and [docs/gateway.md](docs/gateway.md) have the methods.
 
-Not built yet: the sidecar, gateway and library shapes; public anchoring of a chain, which
-is why `inclusion` reads `not yet anchored`; and workload identity. Nothing above claims
-otherwise, and nothing here is a promise about a date.
+Not built yet: the library shape; gRPC, which is the third of A2A's three bindings;
+public anchoring of a chain, which is why `inclusion` reads `not yet anchored`; and
+workload identity. Nothing above claims otherwise, and nothing here is a promise about a
+date.
 
 ## Licence
 
