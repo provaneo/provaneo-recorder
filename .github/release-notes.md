@@ -18,7 +18,13 @@ unchanged, so your application does not change. `verify` checks a receipt using 
 published reader's own code, so the answer you get is the answer anybody else gets. The
 README walks the whole thing with real output.
 
-## What is new in 0.1.3
+## What is new in 0.1.4
+
+**Why there is no 0.1.3.** The tag exists and nothing was ever published under it. Its
+release stopped on its first step, on both Mac machines, because the check that the tag
+and the version agree was written for GNU sed and every Mac runs BSD sed. The check never
+found a disagreement; it could not run. The tag is left where it is rather than quietly
+moved, which is the same rule this product asks of everybody else's records.
 
 **The recorder now stands between two services, not only inside a pipe.** A new shape, the
 gateway, records two things the tap could never see: one agent handing work to another,

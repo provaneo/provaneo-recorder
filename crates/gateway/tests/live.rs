@@ -50,8 +50,12 @@ fn agent(port: u16, answer: Answer) -> Agent {
                     return;
                 }
                 seen.fetch_add(1, Ordering::Relaxed);
-                let _ = stream.write_all(answer.bytes(&body).as_bytes());
+                // The body is kept BEFORE the answer is written. A test reads this
+                // buffer once the caller has its answer, so writing first leaves a
+                // window where the call has been answered and not yet recorded here.
+                let reply = answer.bytes(&body);
                 kept.lock().expect("bodies").push(body);
+                let _ = stream.write_all(reply.as_bytes());
                 let _ = stream.flush();
             });
         }

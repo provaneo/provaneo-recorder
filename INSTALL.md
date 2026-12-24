@@ -11,8 +11,8 @@ Download the archive for your machine from the releases page, unpack it, and run
 binary. It needs nothing installed.
 
 ```
-tar -xzf provaneo-recorder-v0.1.3-linux-x86_64.tar.gz
-cd provaneo-recorder-v0.1.3-linux-x86_64
+tar -xzf provaneo-recorder-v0.1.4-linux-x86_64.tar.gz
+cd provaneo-recorder-v0.1.4-linux-x86_64
 ./provaneo-recorder --version
 ```
 

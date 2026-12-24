@@ -76,7 +76,12 @@ jobs:
         shell: bash
         working-directory: provaneo-recorder
         run: |
-          crate=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml)
+          # awk, not sed: BSD sed (every macOS runner) rejects a `p` flag before the
+          # closing brace of a block and exits before the check can run at all, which is
+          # how v0.1.3's release died on both Mac legs four seconds in.
+          crate=$(awk '/^\[workspace\.package\]/ { inside = 1; next }
+                       /^\[/ { inside = 0 }
+                       inside && /^version = "/ { sub(/^version = "/, ""); sub(/"$/, ""); print; exit }' Cargo.toml)
           if [ -z "$crate" ]; then echo "No workspace version found in Cargo.toml." >&2; exit 1; fi
           tag="${{ github.ref_name }}"
           if [ "v$crate" != "$tag" ]; then
