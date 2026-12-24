@@ -21,7 +21,7 @@ as a service from another directory.
 | Field | Values | Notes |
 | --- | --- | --- |
 | `shape` | `tap`, `sidecar`, `gateway` | All three are built. `sidecar` runs the gateway in front of a single agent. The shape is configuration, not a separate build. |
-| `fail_mode` | `fail_open`, `fail_closed` | **No default.** What happens when policy cannot be evaluated at all. `fail_closed` is refused with `shape = "tap"`, because a tap can never refuse an action; it needs the gateway or sidecar shape. It changes nothing else: receipt writing is asynchronous in every shape. |
+| `fail_mode` | `fail_open`, `fail_closed` | **No default.** What happens when policy cannot be evaluated at all. `fail_closed` needs a shape that can refuse (gateway or sidecar) and `policy.mode = "enforced"` with a bundle; it is refused with either missing, because nothing is refused in observed mode and a tap can never refuse an action. It covers a call whose body was too large to read, as well as rules that could not be evaluated. It changes nothing else: receipt writing is asynchronous in every shape. |
 | `estate` | any string | The system the actions land in. It is the join key when actions are grouped by the system they landed in, and every receipt carries it, so it is worth agreeing on the name once. |
 
 ## `[tenant]`
@@ -53,7 +53,7 @@ watched.
 | --- | --- | --- |
 | `path` | path | One receipt a line, JSON. The chain head lives in `chain.json` beside it. |
 | `max_bytes` | integer | Defaults to 64 MiB. |
-| `overflow` | `drop_oldest`, `drop_newest`, `stop` | **No default.** `drop_oldest` keeps recording and loses history. `drop_newest` keeps history and loses the present. `stop` records nothing further, which in a mediating shape stops traffic. |
+| `overflow` | `drop_oldest`, `drop_newest`, `stop` | **No default.** `drop_oldest` keeps recording and loses history. `drop_newest` keeps history and loses the present. `stop` records nothing further. A tap then goes on forwarding, because a tap cannot refuse a call; a gateway or sidecar refuses every call with 503 instead of letting it past unrecorded, and has to be restarted. |
 
 A receipt the overflow policy discarded still spends its sequence number, so the loss
 leaves a mark rather than disappearing. What the mark looks like depends on where the

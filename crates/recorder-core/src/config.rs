@@ -460,6 +460,22 @@ impl Config {
                     .into(),
             );
         }
+        // And the other way round: a shape that CAN refuse still only refuses when the
+        // rules are being enforced. In observed mode a decision is recorded beside an
+        // action that went ahead, so fail_closed there would be a setting that reads as
+        // a guarantee and does nothing at all.
+        if self.recorder.fail_mode == Some(FailMode::FailClosed)
+            && self.recorder.shape != Shape::Tap
+            && self.policy.mode != PolicyMode::Enforced
+        {
+            return Err(
+                "fail_mode is fail_closed and policy.mode is observed. fail_closed means a \
+                 call is refused when your rules cannot be evaluated, and nothing is refused \
+                 in observed mode, so this setting would promise a stop that never happens. \
+                 Set policy.mode to enforced with a bundle, or use fail_open."
+                    .into(),
+            );
+        }
         if let Some(ship) = &self.ship {
             if !ship.endpoint.starts_with("http://") && !ship.endpoint.starts_with("https://") {
                 return Err(format!(
