@@ -456,7 +456,7 @@ impl Config {
                  signed is a bundle anyone who can write to its directory can change, and \
                  the digest in the receipts would follow them. Sign the bundle with \
                  `provaneo-recorder policy --bundle <dir> --sign-with <key>` and point \
-                 half of that key."
+                 policy.public_key at the public half of that key."
                     .into(),
             );
         }

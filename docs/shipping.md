@@ -71,9 +71,12 @@ keeps going and is what a service unit would run.
 
 ## What the guarantees are
 
-**At least once, never fewer.** The cursor is a byte offset in the spool file,
-saved only after the collector has answered that it holds the batch. A crash
-between sending and saving costs a repeated batch, which the collector removes
+**At least once, never fewer.** The cursor is the chain sequence of the last
+receipt the collector has answered for, saved only after that answer. It is a
+sequence rather than a position in the file because the overflow policy
+rewrites the spool from the front, and a position would then point into the
+middle of receipts that had never been sent. A crash between sending and
+saving costs a repeated batch, which the collector removes
 by `receipt_id`. The reverse order would cost evidence, which is the one thing
 this component exists to protect.
 
