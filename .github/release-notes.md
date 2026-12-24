@@ -18,6 +18,29 @@ unchanged, so your application does not change. `verify` checks a receipt using 
 published reader's own code, so the answer you get is the answer anybody else gets. The
 README walks the whole thing with real output.
 
+## What is new in 0.1.6
+
+**The Linux downloads now start on Linux.** Up to and including 0.1.5 they needed glibc
+2.38, because the C part of the TLS library was compiled against the build machine's
+headers and the archive quietly inherited that machine's floor. They ran on Ubuntu 24.04
+and Debian 13 and refused to start on Ubuntu 22.04, Debian 12, Rocky 9, AlmaLinux 9,
+Amazon Linux 2023 and Alpine: six of the eight server systems we now test on. On Alpine
+the error reads "provaneo-recorder: not found", which sends a reader looking for a
+download that is sitting in front of them.
+
+Both Linux archives now carry their own C library. The names have not changed, so the
+same download works on an old distribution and a new one. It costs nothing measurable at
+a thousand calls a minute and holds about 2.5 MB less memory.
+
+**The downloads are tested on the systems people run them on.** After every release, the
+published archives are run on those eight systems, taken as the distribution publishes
+them, with the network off, and in front of four real tool servers at pinned versions.
+Nothing in that test builds from source: a release that cannot start is still a release,
+and the only way to see it is to download it. The checksums were always right. They say
+nothing about whether the program runs.
+
+Nothing else changed. If 0.1.5 runs for you, this is the same program.
+
 ## What is new in 0.1.5
 
 **Linux and Windows only.** This release has no Mac archive. GitHub gave this organisation

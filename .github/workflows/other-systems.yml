@@ -1,0 +1,134 @@
+# Runs the download people actually get, on the systems they actually run, in front of tool
+# servers they actually use. Nothing here builds from source: a release that cannot start is
+# a release, and the only way to see that is to take the published archive and run it.
+name: other systems
+
+on:
+  release:
+    types: [published]
+  schedule:
+    # Monday morning, so a change in a distribution or a tool server shows up here rather
+    # than in somebody's installation.
+    - cron: "41 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to test. Leave blank for the latest.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  server-linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The image tags are the ones an operator would choose, so they keep receiving
+        # security updates and this test keeps measuring the distribution rather than a
+        # frozen copy of it. A C library version is named beside each one as a reminder of
+        # why it is here: these are not variations on one system.
+        include:
+          - { name: Ubuntu 24.04 LTS (glibc 2.39), image: "ubuntu:24.04" }
+          - { name: Ubuntu 22.04 LTS (glibc 2.35), image: "ubuntu:22.04" }
+          - { name: Debian 13 (glibc 2.41), image: "debian:13-slim" }
+          - { name: Debian 12 (glibc 2.36), image: "debian:12-slim" }
+          - { name: Rocky Linux 9 (glibc 2.34), image: "rockylinux/rockylinux:9" }
+          - { name: AlmaLinux 9 (glibc 2.34), image: "almalinux:9" }
+          - { name: Amazon Linux 2023 (glibc 2.34), image: "amazonlinux:2023" }
+          - { name: Alpine 3.21 (musl), image: "alpine:3.21" }
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Take the published download
+        run: tests/other-systems/fetch-release.sh "${{ inputs.tag || github.event.release.tag_name }}" linux-x86_64 kit
+
+      - name: Run the checks on ${{ matrix.name }}
+        run: |
+          cp tests/other-systems/run-checks.sh tests/other-systems/mcp-stub.sh \
+             tests/other-systems/session.jsonl kit/
+          docker run --rm --network none -v "$PWD/kit:/kit" -w /kit \
+            "${{ matrix.image }}" /bin/sh /kit/run-checks.sh /kit
+
+  tool-servers:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Real tool servers, each pinned, each one that runs with no account and no secret.
+        # A version is pinned so that a changed tool name shows up as a failure here with a
+        # version to point at, rather than as a silent difference between two runs.
+        include:
+          - name: Files (server-filesystem 2.5.0)
+            package: "@modelcontextprotocol/server-filesystem@2.5.0"
+            arguments: SANDBOX
+            tool: write_file
+            call: '{"path":"SANDBOX/q4.csv","content":"revenue,41200"}'
+            server: secure-filesystem-server
+          - name: Memory (server-memory 2.2.4)
+            package: "@modelcontextprotocol/server-memory@2.2.4"
+            arguments: ""
+            tool: create_entities
+            call: '{"entities":[{"name":"Q4 report","entityType":"document","observations":["filed on the 24th"]}]}'
+            server: memory-server
+          - name: Reference server (server-everything 2.5.0)
+            package: "@modelcontextprotocol/server-everything@2.5.0"
+            arguments: stdio
+            tool: echo
+            call: '{"message":"q4 filed"}'
+            server: mcp-servers/everything
+          - name: Reasoning (server-sequential-thinking 2.2.2)
+            package: "@modelcontextprotocol/server-sequential-thinking@2.2.2"
+            arguments: ""
+            tool: sequentialthinking
+            call: '{"thought":"Check the quarter figures","nextThoughtNeeded":false,"thoughtNumber":1,"totalThoughts":1}'
+            server: sequential-thinking-server
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Take the published download
+        run: tests/other-systems/fetch-release.sh "${{ inputs.tag || github.event.release.tag_name }}" linux-x86_64 kit
+
+      - name: Record a real session through ${{ matrix.name }}
+        env:
+          TOOL: ${{ matrix.tool }}
+          SERVER: ${{ matrix.server }}
+          PACKAGE: ${{ matrix.package }}
+          ARGUMENTS: ${{ matrix.arguments }}
+          CALL: ${{ matrix.call }}
+        run: |
+          set -eu
+          mkdir -p sandbox
+          sandbox="$PWD/sandbox"
+          export MEMORY_FILE_PATH="$sandbox/memory.json"
+          kit/provaneo-recorder init --dir run --fail-mode open --when-full keep-oldest \
+            --for compat-probe --tenant compat
+          # SANDBOX stands in for a writable directory, which only this job knows the path of.
+          node tests/other-systems/mcp-probe.mjs \
+            --binary kit/provaneo-recorder --config run/recorder.toml \
+            --tool "$TOOL" --args "${CALL//SANDBOX/$sandbox}" \
+            -- npx -y "$PACKAGE" ${ARGUMENTS//SANDBOX/$sandbox}
+
+          echo "The receipt for that call:"
+          tail -1 run/receipts.jsonl | python3 -m json.tool
+
+          last=$(tail -1 run/receipts.jsonl)
+          for want in "\"tool\":\"$TOOL\"" "\"server\":\"$SERVER\"" '"status":"succeeded"'; do
+            case "$last" in
+              *"$want"*) echo "  the receipt carries $want" ;;
+              *) echo "  the receipt does not carry $want"; exit 1 ;;
+            esac
+          done
+          kit/provaneo-recorder verify --config run/recorder.toml

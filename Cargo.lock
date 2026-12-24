@@ -1539,7 +1539,7 @@ dependencies = [
 
 [[package]]
 name = "recorder"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-anchor"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "p256",
@@ -1571,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
@@ -1585,7 +1585,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-gateway"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bytes",
  "http-body-util",
@@ -1600,7 +1600,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-policy"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "cedar-policy",
  "receipt-core",
@@ -1611,7 +1611,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-ship"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "recorder-core",
  "serde",

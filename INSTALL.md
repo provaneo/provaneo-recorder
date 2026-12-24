@@ -11,10 +11,24 @@ Download the archive for your machine from the releases page, unpack it, and run
 binary. It needs nothing installed.
 
 ```
-tar -xzf provaneo-recorder-v0.1.5-linux-x86_64.tar.gz
-cd provaneo-recorder-v0.1.5-linux-x86_64
+tar -xzf provaneo-recorder-v0.1.6-linux-x86_64.tar.gz
+cd provaneo-recorder-v0.1.6-linux-x86_64
 ./provaneo-recorder --version
 ```
+
+The Linux archives carry their own C library, so they start on an old distribution as
+readily as a new one. They are run on eight server systems after every release, as they
+are downloaded rather than as they are built: Ubuntu 24.04 and 22.04, Debian 13 and 12,
+Rocky 9, AlmaLinux 9, Amazon Linux 2023 and Alpine. Up to and including v0.1.5 they did
+not, and would not start on six of those eight. On Alpine the old archive failed with
+`provaneo-recorder: not found`, which reads like a missing file and is really a missing C
+library; if you see that from an older archive, take this one.
+
+Carrying its own C library costs one thing, and it touches nothing in recording, checking
+or reading. A static Linux binary does not read `/etc/nsswitch.conf`, so a hostname that
+your machine resolves through LDAP, SSSD or mDNS will not resolve for it. Only `ship` and
+`anchor` reach the network at all, so this matters only if the address you send to is one
+of those names rather than ordinary DNS.
 
 On Windows, unzip and run `provaneo-recorder.exe` from a terminal. It is not code signed,
 so double-clicking it shows an unknown publisher warning; running it from a terminal does
@@ -25,7 +39,7 @@ through setup, recording and checking. No app was involved in that run, and this
 own archive is built the same way on a machine of the same kind.
 
 **There is no Mac archive in this release.** GitHub gave this organisation an Intel Mac
-when v0.1.4 was built and then refused one twice, so 0.1.5 carries Linux and Windows only
+when v0.1.4 was built and then refused one twice, so 0.1.6 carries Linux and Windows only
 rather than waiting for a machine nobody will promise. On a Mac, either build from source
 as in section 2, which takes one command and works on both chips, or take the last release
 that did carry Mac archives,

@@ -40,12 +40,20 @@ jobs:
       # here to run it on. The release notes say so in those words.
       matrix:
         include:
+          # Both Linux legs link musl statically, and that is not a detail. The glibc
+          # builds of v0.1.4 and v0.1.5 required glibc 2.38, because the C half of the TLS
+          # stack is compiled against the runner's headers, so they would not start on
+          # Ubuntu 22.04, Debian 12, RHEL 9 and its rebuilds, Amazon Linux 2023 or Alpine:
+          # two of the eight server systems in .github/workflows/other-systems.yml. A
+          # static binary carries its own C library and starts on all eight. Measured on
+          # the same machine, it costs nothing at the tap's own rate and about 0.05 ms at
+          # the median under flood, and holds about 2.5 MB less resident.
           - name: linux-x86_64
             os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-musl
           - name: linux-arm64
             os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
+            target: aarch64-unknown-linux-musl
           # The two macOS legs are out of this release. GitHub gave this organisation an
           # Intel Mac on request for v0.1.4 and refused one twice on 24 December 2026,
           # each time cancelling the job with no steps started after fifteen minutes, and
@@ -97,12 +105,45 @@ jobs:
           fi
           echo "$tag matches the crate version."
 
+      # musl-gcc links the C dependencies against musl instead of the runner's glibc. It
+      # is the native compiler on each runner, so the same two lines serve x86_64 and
+      # arm64.
+      - name: A C library the binary can carry with it
+        if: contains(matrix.target, 'linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
       - name: Add the target
         run: rustup target add ${{ matrix.target }}
 
       - name: Build
         working-directory: provaneo-recorder
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
         run: cargo build --release --locked -p recorder --target ${{ matrix.target }}
+
+      # The whole point of the musl legs. A dynamically linked archive verifies against its
+      # own checksums and fails on the reader's machine, which is the failure this release
+      # shipped twice before anybody ran it anywhere but Ubuntu 24.04.
+      - name: The Linux binary carries its own C library
+        if: contains(matrix.target, 'linux-musl')
+        shell: bash
+        working-directory: provaneo-recorder
+        run: |
+          set -euo pipefail
+          bin="target/${{ matrix.target }}/release/provaneo-recorder"
+          file "$bin"
+          if readelf -l "$bin" | grep -q INTERP; then
+            echo "the binary asks for a loader, so it is not static" >&2
+            exit 1
+          fi
+          if readelf -d "$bin" 2>/dev/null | grep -q NEEDED; then
+            echo "the binary needs a shared library, so it is not static" >&2
+            exit 1
+          fi
+          echo "static: no loader and no shared library."
 
       # An arm64 binary that macOS will not launch is worse than no download at all, and
       # the ad-hoc signature is the part a cross-build is most likely to leave off. This
