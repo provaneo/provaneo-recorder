@@ -56,11 +56,16 @@ nothing leaves the machine, and `provaneo-recorder validate` says so in as many 
 It is also the one part of this that needs something outside the download. You need a
 witness you have access to, and its address and token go in the section below. There is no
 default, deliberately: a default would be a default answer to the question of whom you are
-asking to hold you to your own records. Provaneo runs a witness, and it is not open to
-outside users yet, so today that means a witness you run. What it has to answer is small:
-this command posts a batch to `/v1/checkpoints`, and a reader asks for `/v1/logs/<log>`
-and `/v1/key`. The checkpoint format is in the receipt specification, and
-`provaneo-recorder anchor --dry-run` prints exactly what yours would receive.
+asking to hold you to your own records. Provaneo runs a witness for its own records, and it
+is not open to outside users, so this means a witness you run.
+
+Running one is a deploy rather than a build. The code is published at
+[provaneo/provaneo-witness](https://github.com/provaneo/provaneo-witness) under Apache-2.0,
+and it is a single Cloudflare Worker with a database and a signing key of its own. What it
+has to answer is small: this command posts a batch to `/v1/checkpoints`, and a reader asks
+for `/v1/logs/<log>` and `/v1/key`. The checkpoint format is in the receipt specification,
+and `provaneo-recorder anchor --dry-run` prints exactly what yours would receive, so you can
+see the whole exchange before you stand anything up.
 
 ```toml
 [anchor]
