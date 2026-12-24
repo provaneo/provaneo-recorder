@@ -47,8 +47,10 @@ on:
           rebuild, which is the only comparison that can prove what a page would claim.
         required: false
         type: string
-  schedule:
-    - cron: "40 5 * * 1"
+  # BY HAND ONLY. There was a weekly timer here and it has been taken out: this check is
+  # known to fail, identical rebuilds have been moved to a later stage, and a timer on a
+  # check nobody is acting on this week sends somebody a failure notice every Monday for
+  # no decision. Put the timer back in the same commit as the fix, not before it.
 
 permissions:
   contents: read
