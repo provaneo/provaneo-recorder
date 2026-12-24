@@ -1,0 +1,77 @@
+name: reproducible
+
+# `.cargo/config.toml` remaps build paths so that two machines building the same commit
+# have one less reason to differ. That is a reason removed, not a claim proved, and the
+# only thing that proves it is building twice and comparing the bytes.
+#
+# It is its own workflow rather than a step in the release, because the answer is about a
+# commit and not about a release, and because nobody should be able to hold a release up
+# while they work out why two builds differ. It runs on request and once a week.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  twice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: provaneo-recorder
+      - uses: actions/checkout@v5
+        with:
+          repository: provaneo/provaneo-receipt
+          ref: v0.1.11
+          path: provaneo-receipt
+
+      - name: A C library the binary can carry with it
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Add the target
+        run: rustup target add x86_64-unknown-linux-musl
+
+      # Two builds from one checkout, both at the same path, with the directory removed
+      # in between so nothing is carried over. The path matters: one dependency's build
+      # script writes its own output directory into the generated parser it compiles, so
+      # the same commit built at two different paths gives two different binaries. That is
+      # measured, not assumed, and it is why the claim this job proves is narrow: the same
+      # commit, the same toolchain and the same workspace path give the same bytes. A
+      # release is built at a fixed path by the workflow, so that is the claim a reader of
+      # a release needs.
+      - name: Build it twice
+        working-directory: provaneo-recorder
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          set -euo pipefail
+          built="x86_64-unknown-linux-musl/release/provaneo-recorder"
+          for pass in one two; do
+            rm -rf "$RUNNER_TEMP/build"
+            CARGO_TARGET_DIR="$RUNNER_TEMP/build" \
+              cargo build --release --locked -p recorder --target x86_64-unknown-linux-musl
+            cp "$RUNNER_TEMP/build/$built" "$RUNNER_TEMP/provaneo-recorder-$pass"
+          done
+
+      - name: The same source built the same binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          one="$RUNNER_TEMP/provaneo-recorder-one"
+          two="$RUNNER_TEMP/provaneo-recorder-two"
+          a=$(sha256sum "$one" | cut -d' ' -f1)
+          b=$(sha256sum "$two" | cut -d' ' -f1)
+          echo "first  $a"
+          echo "second $b"
+          if [ "$a" != "$b" ]; then
+            echo "The same commit produced two different binaries on one machine, at one path." >&2
+            echo "Until this passes, nothing may say a release is reproducible." >&2
+            cmp -l "$one" "$two" | head -20 >&2 || true
+            exit 1
+          fi
+          echo "Two clean builds of this commit are byte for byte the same: $a"

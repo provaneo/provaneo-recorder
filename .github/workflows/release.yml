@@ -329,6 +329,14 @@ jobs:
         with:
           inputs: dist/SHA256SUMS
 
+      # The notes are the release body and nothing keeps them in step with the build, so a
+      # section describing a download this release does not carry reads to a stranger as a
+      # broken release. Runs after signing, because the signature is one of the files the
+      # notes name, and only where signing ran.
+      - name: The notes describe these files
+        if: ${{ !github.event.repository.private }}
+        run: python3 .github/notes-check.py "${{ github.ref_name }}" .github/release-notes.md dist
+
       - name: Release
         if: ${{ !github.event.repository.private }}
         env:

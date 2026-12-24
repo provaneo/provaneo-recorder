@@ -12,11 +12,77 @@ provaneo-recorder verify
 
 Or `provaneo-recorder read` in place of the last one, for the same receipt in sentences.
 
+## What is in this release
+
+<!-- files: this list is checked against the files actually published, and the release
+     fails if the two differ. Keep one file a line and nothing else inside the markers. -->
+<!-- files:begin -->
+- `provaneo-recorder-<version>-linux-x86_64.tar.gz`
+- `provaneo-recorder-<version>-linux-arm64.tar.gz`
+- `provaneo-recorder-<version>-windows-x86_64.zip`
+- `provaneo-recorder-<version>-windows-arm64.zip`
+- `SHA256SUMS`
+- `SHA256SUMS.sigstore.json`
+- `provaneo-recorder-<version>-sbom.cdx.json`
+<!-- files:end -->
+
+There is no Mac archive in this release, and the sections further down about earlier
+versions describe files that only those releases carried. On a Mac, build from source,
+which is one command.
+
 `init` sets the folder up and asks for the two choices that have no default anywhere in
 this product. `tap` starts your tool server itself and passes every message through
 unchanged, so your application does not change. `verify` checks a receipt using the
 published reader's own code, so the answer you get is the answer anybody else gets. The
 README walks the whole thing with real output.
+
+## What is new in 0.1.8
+
+**Two of these could have cost you records or let a call past your rules. If you run 0.1.7
+or earlier, update.**
+
+**A full receipt store stopped shipping, silently.** When the store filled up and your
+overflow policy dropped the oldest receipts, the file was rewritten from the front. The
+shipper kept its place in that file as a position in bytes, so after a rewrite it was
+pointing into the middle of receipts it had never sent, and every run after that reported
+an empty store and sent nothing. Those receipts stayed on the machine and never reached
+your ledger. The shipper now keeps its place by the chain's own sequence number, which
+survives a rewrite, and an older marker is read once and converted. Where the file turns
+out to be shorter than the old marker, everything still in it is sent again rather than
+skipped; the receiving side has always discarded duplicates by receipt identifier.
+
+**A caller could get past your rules by padding a request.** A gateway does not read a
+body larger than its cap, because a component standing beside somebody else's agent must
+not grow to fit whatever arrives. A body it has not read is a body it cannot understand,
+so such a call was forwarded without being put to your rules at all. It is now the fail
+mode's business, as any call your rules cannot be evaluated for is: with `fail_closed` it
+is refused and never reaches the agent, and with `fail_open` it is forwarded, as that
+setting says, and reported to you as a call that went past unread.
+
+**Settings that promised something they did not do.** `overflow = "stop"` said, in the
+guide and on screen, that it stops traffic in a shape that stands in its path. It stopped
+recording and kept forwarding. A gateway or sidecar now refuses calls once it can no
+longer record, which is what that setting is for, and a tap still forwards because a tap
+cannot refuse a call. `fail_closed` is refused outside enforced mode instead of being
+printed as a guarantee that nothing could keep. And `validate` now reads every file a
+start would read, so it can no longer call a configuration valid that the recorder then
+refuses.
+
+**`verify` and `read` no longer pass a receipt they could not check.** With no trust root
+they printed that the signature could not be checked and exited successfully, so a person
+read the truth and a script was told the receipt had passed. They now refuse, and say
+where the file belongs.
+
+**Rules can be written about an estate, and a bundle can be signed.** The entity model now
+carries the estate and the server as entities of their own, with the tool inside them, so
+a rule about an estate goes on being true for a tool nobody had added when it was written.
+And `provaneo-recorder policy --bundle rules/ --sign-with <key>` signs a bundle;
+`policy.public_key` makes the recorder check that signature before it uses the rules.
+Enforced mode will not start without one, because rules nobody signed are rules anyone who
+can write to the directory can change.
+
+The tenant's private key is now written readable by its owner alone, and the recorder says
+so when a file holding a secret can be read by other accounts on the machine.
 
 ## What is new in 0.1.7
 

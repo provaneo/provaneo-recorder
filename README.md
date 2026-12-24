@@ -346,8 +346,8 @@ nor approve of them. See [docs/policy.md](docs/policy.md).
 Working today: the MCP tap, the gateway for both live A2A handovers and MCP at a web
 address, A2A from captures, policy evaluation, the signed hash chain, `verify`, `read`,
 anchoring to a witness, delivery to a collector, facets you declare about your own
-arguments, and the recorder's own counters and spans for a monitoring tool you already
-run. The tap, measured at 1,000 actions a
+arguments, the recorder's own counters and spans for a monitoring tool you already run,
+and a signature over a rule bundle that the recorder checks before it uses the rules. The tap, measured at 1,000 actions a
 minute for five minutes: 11 MB resident, about 1 millisecond added to a tool call at the
 99th percentile, nothing dropped. The gateway, at the same rate of 1,000 handovers a minute: 9 MB resident, 1.15 ms
 added at the 99th percentile, nothing dropped. At 1,000 a second it is 0.46 ms added, which
