@@ -88,6 +88,37 @@ This is the row to compare against the tap's first table, because it is the same
 A receipt for a handover is a little larger than one for a tool call, because it carries
 the task, the context and any task it refers to.
 
+### Gateway: a thousand tool calls a minute
+
+The two tables above are handovers between agents. The same shape also records tool calls
+made to a web address, and that is a different receipt and a different cost, so it is
+measured rather than assumed to be covered. Same rate as the first table, same method:
+the same traffic twice, once straight to the tool server and once through the recorder,
+with the difference taken as what the recorder added. Harness, in this repository:
+`COUNT=4000 RATE=17 examples/mcp-web-tools/measure.sh`.
+
+| | |
+| --- | --- |
+| Tool calls | 4,000 at 1,000 a minute, over 235 seconds |
+| Straight to the server | median 0.53 ms, p95 0.79 ms, p99 1.09 ms, slowest 2.97 ms |
+| Through the recorder | median 1.11 ms, p95 1.58 ms, p99 1.80 ms, slowest 3.43 ms |
+| Added round trip | median 0.58 ms, p95 0.79 ms, p99 0.71 ms |
+| Recorder resident memory | 9 MB at its highest |
+| Receipts written | 4,001, none dropped |
+| Spool growth | 5.1 MB, about 1.3 KB a receipt |
+
+So a tool call at a web address costs a little less than a handover at the same rate, and
+its receipt is smaller, because it carries no task, no context and no referenced task.
+One figure does not cover both.
+
+Two differences from the tables above, stated because they bear on the comparison. The run
+is 4,000 calls over four minutes rather than 5,000 over five, which is what fits in one go
+on this machine; the rate is the same, and the rate is what the comparison rests on. And
+the far end is a stand-in tool server, for the same reason the handover runs use a stand-in
+agent: the figure is about the recorder, and a real server's own work would be most of what
+was being timed. The added p99 again reads below the added p95, for the reason given under
+the next table.
+
 ### Gateway: a thousand handovers a second
 
 Twenty times the rate above. The added cost goes **down**, not up, for the same reason the
