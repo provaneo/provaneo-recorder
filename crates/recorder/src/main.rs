@@ -71,9 +71,11 @@ enum Command {
     /// Two things reach a system over HTTP rather than through a pipe: one agent handing
     /// work to another, and an app calling a tool at a web address. Neither has a pipe to
     /// sit inside, so to see them as they happen the recorder has to be the address the
-    /// caller sends to. It forwards every byte, including a streamed answer frame by
-    /// frame, and writes a signed receipt for each handover and each tool call that goes
-    /// through it. Which of the two a request is, it reads from the request.
+    /// caller sends to. It forwards every byte of a call it allows, including a streamed
+    /// answer frame by frame, and writes a signed receipt for each handover and each tool
+    /// call that goes through it. Which of the two a request is, it reads from the
+    /// request. Unlike the tap, a gateway can refuse a call, which is the whole reason
+    /// enforced policy and `fail_closed` mean anything in this shape.
     Gateway {
         #[arg(long)]
         config: PathBuf,

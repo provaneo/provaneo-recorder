@@ -82,7 +82,8 @@ where it ended up is a later receipt rather than a guess in this one.
 
 A2A runs over HTTP, so there is no pipe for the tap shape to sit inside. Live recording
 is the gateway shape: the recorder becomes the address the caller sends to, forwards
-every byte, and writes a receipt for each handover. How to set it up, what it refuses,
+every byte of a handover it allows, and writes a receipt for each one. Unlike the tap, a
+gateway can refuse a call. How to set it up, what it refuses,
 and what it costs are in [gateway.md](gateway.md).
 
 ```
