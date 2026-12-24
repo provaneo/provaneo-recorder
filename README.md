@@ -31,7 +31,8 @@ below.
 **2. Set the folder up.**
 
 ```
-provaneo-recorder init --fail-mode open --when-full keep-oldest --for your-username
+provaneo-recorder init --fail-mode open --when-full keep-oldest --for your-username \
+  --tenant acme
 ```
 
 ```
@@ -89,9 +90,9 @@ Claude Desktop, Claude Code, VS Code and Cursor, and says how to undo the change
 **4. Run your agent as you normally would.** Each recorded tool call prints one line:
 
 ```
-provaneo-recorder: configuration receipt 01MAKQH5Y1SBBAZ31N4GPYBYZP at sequence 0
-provaneo-recorder: receipt 01MAKQH5YSBBP9QMMB1NFKTXN3 sequence 1 sha256:ab46a0c39e2d4ecb65e4581143688f619a688f46ee60e7f44a9f3ed5e863e2e4
-provaneo-recorder: 2 receipts written, 0 dropped, head sha256:ab46a0c39e2d4ecb65e4581143688f619a688f46ee60e7f44a9f3ed5e863e2e4
+provaneo-recorder: configuration receipt 01MAKW0H62877WEBMVZZX3BKS2 at sequence 0
+provaneo-recorder: receipt 01MAKW0HJKPFG330VZHNYSSE46 sequence 1 sha256:e0c2eb47ef752c289157a377836bef2c06f071bdd3f72197060aed6dbc6c67aa
+provaneo-recorder: 2 receipts written, 0 dropped, head sha256:e0c2eb47ef752c289157a377836bef2c06f071bdd3f72197060aed6dbc6c67aa
 ```
 
 **5. Check what it wrote.**
@@ -101,9 +102,9 @@ provaneo-recorder verify
 ```
 
 ```
-receipt_id   01MAKQH5YSBBP9QMMB1NFKTXN3
-digest       sha256:ab46a0c39e2d4ecb65e4581143688f619a688f46ee60e7f44a9f3ed5e863e2e4
-canonical    ok               (jcs/rfc8785, 980 bytes)
+receipt_id   01MAKW0HJKPFG330VZHNYSSE46
+digest       sha256:e0c2eb47ef752c289157a377836bef2c06f071bdd3f72197060aed6dbc6c67aa
+canonical    ok               (jcs/rfc8785, 982 bytes)
 signature    valid            (ecdsa-p256-sha256, key acme/2026-12,
                                epoch valid 2026-12-01 to 2027-12-01)
 chain        contiguous       (2 receipts, sequence 0 to 1,
@@ -132,19 +133,20 @@ change, because a receipt does not hold them.
 ## If the codes mean nothing to you
 
 `verify` answers an engineer's question. `read` answers everybody else's: what actually
-happened, in sentences. This is a receipt of the shape the steps above write. The ids, the
-key and the agent's name will all differ on your machine: the agent is whatever your own
-client calls itself.
+happened, in sentences. This is the same receipt step 5 just checked, read back. On your
+machine the ids will differ, and so will the agent's name, which is whatever your own client
+calls itself rather than anything the recorder decides. The time it reports is how long the
+call itself took, your tool server's own work included, not what the recorder added.
 
 ```
 provaneo-recorder read
 ```
 
 ```
-Receipt 1 of this chain, written at 09:58 UTC on 24 December 2026.
+Receipt 1 of this chain, written at 11:12 UTC on 24 December 2026.
 
-The agent example-agent asked example-files to run write_file. It worked. It took 85
-milliseconds.
+The agent example-agent asked example-files to run write_file. It worked. It took
+less than a millisecond.
 
 It was acting for your-username, a person. That name was declared, and nothing
 anywhere in the chain checked it, so it tells you who was named rather than who was
@@ -163,14 +165,14 @@ unbroken run with the receipts around it, so none between them has been removed.
 
 The codes behind each of those sentences:
 
-  receipt         01MAKQS42F7A7SXYT00ZHV3HRW
+  receipt         01MAKW0HJKPFG330VZHNYSSE46
   sequence        1
   tool            write_file
   protocol        mcp/2026-07-28
-  values          sha256:956670d571550235ef021119143d224834d0e78528d49d23ff626025af10163a
+  values          sha256:bca13a2311dff5f4ddd5ff61cc912a62f0fc101dcf02764f7591e6fdb3593daa
   outcome         succeeded
   decision        not_evaluated
-  signed with     my-tenant/2026-12
+  signed with     acme/2026-12
 ```
 
 It takes the same arguments as `verify`, runs the same checks on the same receipt, and

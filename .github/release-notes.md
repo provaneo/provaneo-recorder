@@ -20,6 +20,18 @@ README walks the whole thing with real output.
 
 ## What is new in 0.1.5
 
+**Linux and Windows only.** This release has no Mac archive. GitHub gave this organisation
+an Intel Mac when 0.1.4 was built and refused one twice on the day this was cut, each time
+cancelling the job after fifteen minutes without starting a step, so the choice was a
+release without Mac files or no release. On a Mac, build from source, which is one command,
+or take [v0.1.4](https://github.com/provaneo/provaneo-recorder/releases/tag/v0.1.4), the
+last release with Mac archives. One thing is better for it: every archive here was built on
+a machine of its own kind and run by the workflow that built it, where 0.1.4's Apple-chip
+archive was cross-built and had never been executed by anybody.
+
+The release now refuses to publish at all if an archive it promises is missing, rather than
+quietly shipping a checksum file that verifies cleanly and is short a download.
+
 **The check your own key cannot pass.** Every check this product could offer until now was
 a question about the key that signs your receipts, and you hold that key. Given it, an
 operator can change a receipt, sign it again, recompute every link after it and sign the

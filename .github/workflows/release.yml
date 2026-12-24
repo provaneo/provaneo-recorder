@@ -18,6 +18,8 @@ jobs:
     # that depends on a runner this organisation has never been given, and the rest of the
     # release must not wait on it. Its archive is then simply absent, and the release has
     # to be read for which archives arrived rather than assumed to hold them all.
+    # No leg sets cross_built while the macOS legs are out, so nothing is allowed to
+    # fail here today. It stays because the Apple silicon leg needs it when it returns.
     continue-on-error: ${{ matrix.cross_built == true }}
     # A job that hangs would otherwise sit there spending the account's compute allowance
     # until GitHub's own six-hour limit stops it.
@@ -44,14 +46,13 @@ jobs:
           - name: linux-arm64
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-          - name: macos-x86_64
-            os: macos-26-intel
-            target: x86_64-apple-darwin
-          - name: macos-arm64
-            os: macos-26-intel
-            target: aarch64-apple-darwin
-            # The one leg built on a machine that cannot run what it builds.
-            cross_built: true
+          # The two macOS legs are out of this release. GitHub gave this organisation an
+          # Intel Mac on request for v0.1.4 and refused one twice on 24 December 2026,
+          # each time cancelling the job with no steps started after fifteen minutes, and
+          # a release that waits on a machine nobody will promise is a release that does
+          # not go out. Put both legs back, with the Apple silicon one cross-built on the
+          # Intel runner and `cross_built: true`, the day those runners are dependable,
+          # and add their two lines to .github/release-archives.txt in the same commit.
           - name: windows-x86_64
             os: windows-2025
             target: x86_64-pc-windows-msvc

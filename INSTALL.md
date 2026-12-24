@@ -11,31 +11,35 @@ Download the archive for your machine from the releases page, unpack it, and run
 binary. It needs nothing installed.
 
 ```
-tar -xzf provaneo-recorder-v0.1.4-linux-x86_64.tar.gz
-cd provaneo-recorder-v0.1.4-linux-x86_64
+tar -xzf provaneo-recorder-v0.1.5-linux-x86_64.tar.gz
+cd provaneo-recorder-v0.1.5-linux-x86_64
 ./provaneo-recorder --version
 ```
 
 On Windows, unzip and run `provaneo-recorder.exe` from a terminal. It is not code signed,
 so double-clicking it shows an unknown publisher warning; running it from a terminal does
 not. On a Windows machine with an ARM processor, such as a Snapdragon laptop, take
-`windows-arm64` rather than `windows-x86_64`. That archive was downloaded from the
-releases page, checksum-verified and run natively on Windows on ARM, through setup,
-recording and checking. No app was involved in that run.
+`windows-arm64` rather than `windows-x86_64`. The v0.1.4 archive of that name was
+downloaded from the releases page, checksum-verified and run natively on Windows on ARM,
+through setup, recording and checking. No app was involved in that run, and this release's
+own archive is built the same way on a machine of the same kind.
 
-On a Mac, take `macos-x86_64` for an Intel Mac and `macos-arm64` for an Apple chip. Neither
-is notarised, so the first run needs one step: `xattr -d com.apple.quarantine
-./provaneo-recorder`, or right-click and Open once. Read the note on the Apple-chip archive
-below before you rely on it.
+**There is no Mac archive in this release.** GitHub gave this organisation an Intel Mac
+when v0.1.4 was built and then refused one twice, so 0.1.5 carries Linux and Windows only
+rather than waiting for a machine nobody will promise. On a Mac, either build from source
+as in section 2, which takes one command and works on both chips, or take the last release
+that did carry Mac archives,
+[v0.1.4](https://github.com/provaneo/provaneo-recorder/releases/tag/v0.1.4). Neither Mac
+archive there is notarised, so the first run needs one step: `xattr -d
+com.apple.quarantine ./provaneo-recorder`, or right-click and Open once. Its Apple-chip
+archive was cross-built on an Intel Mac and nobody has run it; its Intel archive was run by
+the workflow that built it.
 
-**What we have run, and what we have not.** Every archive but one is built on a machine of
-its own kind, and the release workflow runs that binary before packaging it: it prints its
-version and refuses a configuration with no fail mode, or the release fails. The Apple-chip
-archive is the exception. GitHub gives this organisation Intel Mac machines and no Apple
-silicon, so that archive is cross-built on an Intel Mac. The workflow checks it is a real
-arm64 binary and signs it ad-hoc so macOS will start it, but NOBODY HAS RUN IT, because
-there is no machine here to run it on. If it misbehaves, tell us and build from source in
-the meantime; the source is the same source every other archive is built from.
+**What we have run, and what we have not.** Every archive in this release is built on a
+machine of its own kind, and the release workflow runs that binary before packaging it: it
+prints its version and refuses a configuration with no fail mode, or the release fails.
+Nothing here is cross-built, which is one plain gain from having no Mac leg: in 0.1.4 the
+Apple-chip archive was the single file nobody could execute.
 
 Check what you downloaded before you run it:
 
