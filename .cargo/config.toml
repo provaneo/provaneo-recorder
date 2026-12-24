@@ -1,13 +1,18 @@
 # Build paths would otherwise be baked into panic messages and debug information, which
-# leaks the layout of whoever's machine did the build and makes two builds of the same
-# source differ. Remapping them removes one reason for that difference.
+# leaks the layout of whoever's machine did the build. Remapping the hosted runners'
+# workspace paths removes that.
 #
-# What is now proved, by .github/workflows/reproducible.yml building this commit twice and
-# comparing the bytes: the same commit, the same toolchain and the same workspace path give
-# the same binary. What is NOT proved, and is measured to be false, is that the path makes
-# no difference: one dependency's build script writes its own output directory into a parser
-# it generates, so the same commit built at a different path gives a different binary. No
-# page may say more than the narrower of those two.
+# It is NOT what makes a build reproducible, and it was once read here as if it were.
+# What reaches the bytes is the BUILD DIRECTORY: one dependency's build script writes its
+# own output directory into a parser it generates. On a hosted runner that directory sits
+# inside the remapped workspace path, so two runners agree for a reason that does not hold
+# for anybody building on their own machine in a directory of their own.
+#
+# So the claim is made by building at a FIXED build directory, which is what
+# .github/workflows/reproducible.yml does on two machines in two different clone
+# directories, and what docs/reproducing-a-build.md asks a reader to do. Measured on
+# 24 December 2026: two clones at different paths, one build directory, identical binary;
+# the same clone at two build directories, different binaries.
 [build]
 rustflags = [
   "--remap-path-prefix=/home/runner/work=/build",

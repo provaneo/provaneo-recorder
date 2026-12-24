@@ -196,10 +196,22 @@ jobs:
           cp README.md INSTALL.md LICENSE NOTICE "$dir/"
           cp -r docs "$dir/docs"
           cp -r examples "$dir/examples"
+          # Deterministic archives. Two identical binaries can otherwise land in two
+          # different archives, because an archive records modification times and the
+          # order it happened to walk the directory in, and neither says anything about
+          # the build. Every file is stamped with the commit's own time, entries are
+          # sorted, ownership is dropped, and gzip is told not to write a timestamp of its
+          # own. Without this, comparing two archives measures the weather.
+          epoch=$(git log -1 --pretty=%ct)
+          export epoch
+          find "$dir" -exec touch -h -d "@$epoch" {} +
           if [ "${{ runner.os }}" = "Windows" ]; then
-            7z a -tzip "$dir.zip" "$dir" > /dev/null
+            # 7z writes each entry's modification time, which `touch` has just made the
+            # same on every file, and -mtc=off keeps creation and access times out.
+            7z a -tzip -mtc=off "$dir.zip" "$dir" > /dev/null
           else
-            tar -czf "$dir.tar.gz" "$dir"
+            tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner \
+              --mtime="@$epoch" -cf - "$dir" | gzip -n > "$dir.tar.gz"
           fi
 
       # One bill of materials for the release, written on one leg because the locked graph

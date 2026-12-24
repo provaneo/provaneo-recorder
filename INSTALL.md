@@ -76,6 +76,12 @@ need [cosign](https://docs.sigstore.dev/) or the sigstore CLI. Note what that si
 covers: the list of checksums, not each archive directly, so it tells you the list came
 from our release workflow and `sha256sum -c` ties your download to that list.
 
+Both of those tell you the file is the one we published. Neither tells you it came from
+the source you can read. For that, build it yourself and compare:
+[docs/reproducing-a-build.md](docs/reproducing-a-build.md) has the steps, including the
+two details that decide whether your build matches ours, and says which download the
+claim covers and which it does not.
+
 ## 2. From source
 
 Fine anywhere, and the surest route on an Apple-chip Mac until somebody has run the

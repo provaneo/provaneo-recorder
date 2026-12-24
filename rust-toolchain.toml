@@ -1,0 +1,11 @@
+# The toolchain is pinned because the release claims two builds of one commit give one
+# binary, and a floating toolchain turns that into "reproducible until the compiler
+# changes underneath us", which is not a claim worth publishing. Moving this line is a
+# deliberate act: it changes every published digest, so it belongs in its own commit with
+# the reproducibility workflow run against it.
+#
+# Targets are added per job rather than here, so a Windows job does not download four of
+# them to use one.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]

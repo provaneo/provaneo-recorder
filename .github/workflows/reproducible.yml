@@ -1,12 +1,26 @@
 name: reproducible
 
-# `.cargo/config.toml` remaps build paths so that two machines building the same commit
-# have one less reason to differ. That is a reason removed, not a claim proved, and the
-# only thing that proves it is building twice and comparing the bytes.
+# Does the same commit give the same binary on two different machines, in two different
+# directories? That is the only question here, and the answer is measured rather than
+# argued: two separate runners build it and a third job compares the digests.
 #
-# It is its own workflow rather than a step in the release, because the answer is about a
-# commit and not about a release, and because nobody should be able to hold a release up
-# while they work out why two builds differ. It runs on request and once a week.
+# Two things make the answer yes, and both are load-bearing:
+#   * The toolchain is pinned in rust-toolchain.toml. Without that the claim lasts until
+#     GitHub updates Rust.
+#   * The build happens at a FIXED build directory. One dependency's build script writes
+#     its own output directory into a parser it generates, so the path reaches the bytes.
+#     Measured on 24 December 2026: same commit, different build directory, different
+#     binary. The published steps therefore say WHERE to build, not only what to build,
+#     and docs/reproducing-a-build.md carries them.
+#
+# The clone paths are deliberately different between the two legs, because two runners
+# using GitHub's default path would agree for a reason that does not hold for anybody
+# cloning on their own machine, and a check that passes for the wrong reason is the same
+# as no check.
+#
+# It is its own workflow rather than a step in the release: the answer is about a commit,
+# and nobody should be able to hold a release up while they work out why two builds
+# differ.
 on:
   workflow_dispatch:
   schedule:
@@ -16,62 +30,86 @@ permissions:
   contents: read
 
 jobs:
-  twice:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: one
+            where: provaneo-recorder
+          # A different directory on a different machine, which is the case that matters.
+          - leg: two
+            where: elsewhere/a-different-directory/provaneo-recorder
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
-          path: provaneo-recorder
+          path: ${{ matrix.where }}
       - uses: actions/checkout@v5
         with:
           repository: provaneo/provaneo-receipt
           ref: v0.1.12
-          path: provaneo-receipt
+          # The reader is a path dependency, so it has to sit beside the workspace
+          # wherever the workspace was put.
+          path: ${{ matrix.where }}/../provaneo-receipt
 
       - name: A C library the binary can carry with it
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Add the target
+        working-directory: ${{ matrix.where }}
         run: rustup target add x86_64-unknown-linux-musl
 
-      # Two builds from one checkout, both at the same path, with the directory removed
-      # in between so nothing is carried over. The path matters: one dependency's build
-      # script writes its own output directory into the generated parser it compiles, so
-      # the same commit built at two different paths gives two different binaries. That is
-      # measured, not assumed, and it is why the claim this job proves is narrow: the same
-      # commit, the same toolchain and the same workspace path give the same bytes. A
-      # release is built at a fixed path by the workflow, so that is the claim a reader of
-      # a release needs.
-      - name: Build it twice
-        working-directory: provaneo-recorder
+      - name: Build
+        working-directory: ${{ matrix.where }}
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          # The fixed build directory. Both legs use this exact path, and so do the
+          # published steps an outsider follows.
+          CARGO_TARGET_DIR: /tmp/provaneo-build
         run: |
           set -euo pipefail
-          built="x86_64-unknown-linux-musl/release/provaneo-recorder"
-          for pass in one two; do
-            rm -rf "$RUNNER_TEMP/build"
-            CARGO_TARGET_DIR="$RUNNER_TEMP/build" \
-              cargo build --release --locked -p recorder --target x86_64-unknown-linux-musl
-            cp "$RUNNER_TEMP/build/$built" "$RUNNER_TEMP/provaneo-recorder-$pass"
-          done
+          rustc --version
+          rm -rf /tmp/provaneo-build
+          cargo build --release --locked -p recorder --target x86_64-unknown-linux-musl
 
-      - name: The same source built the same binary
-        shell: bash
+      - name: Record what was built
         run: |
           set -euo pipefail
-          one="$RUNNER_TEMP/provaneo-recorder-one"
-          two="$RUNNER_TEMP/provaneo-recorder-two"
-          a=$(sha256sum "$one" | cut -d' ' -f1)
-          b=$(sha256sum "$two" | cut -d' ' -f1)
-          echo "first  $a"
-          echo "second $b"
-          if [ "$a" != "$b" ]; then
-            echo "The same commit produced two different binaries on one machine, at one path." >&2
-            echo "Until this passes, nothing may say a release is reproducible." >&2
-            cmp -l "$one" "$two" | head -20 >&2 || true
+          bin=/tmp/provaneo-build/x86_64-unknown-linux-musl/release/provaneo-recorder
+          mkdir -p "$RUNNER_TEMP/out"
+          sha256sum "$bin" | cut -d' ' -f1 > "$RUNNER_TEMP/out/${{ matrix.leg }}.sha256"
+          cp "$bin" "$RUNNER_TEMP/out/${{ matrix.leg }}.bin"
+          cat "$RUNNER_TEMP/out/${{ matrix.leg }}.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leg-${{ matrix.leg }}
+          path: ${{ runner.temp }}/out/
+
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: legs
+      - name: Two machines, two directories, one binary
+        run: |
+          set -euo pipefail
+          one=$(cat legs/leg-one/one.sha256)
+          two=$(cat legs/leg-two/two.sha256)
+          echo "machine one, default directory:   $one"
+          echo "machine two, another directory:   $two"
+          if [ "$one" != "$two" ]; then
+            echo "The same commit produced two different binaries." >&2
+            echo "Until this passes, no page may call a release reproducible." >&2
+            cmp -l legs/leg-one/one.bin legs/leg-two/two.bin | head -20 >&2 || true
             exit 1
           fi
-          echo "Two clean builds of this commit are byte for byte the same: $a"
+          echo "Byte for byte the same on both: $one"
+          echo "Claimed for x86_64-unknown-linux-musl only. The other three targets are"
+          echo "not checked here and nothing claims them."
