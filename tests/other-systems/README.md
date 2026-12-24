@@ -6,9 +6,20 @@ system they put it on, in front of the tool servers they already use.
 Nothing here builds from source. A release that will not start is still a release, and
 building it again on the machine that produced it cannot show that.
 
+## How it is started
+
+Three ways, and the first is the one that matters. release.yml calls this workflow with the
+tag it has just published. It is called rather than triggered, because a release created
+with github.token raises no event that would start another workflow, so a `release:
+published` trigger would simply never fire and nobody would notice it had not.
+
+It also runs every Monday with no tag, which takes the latest release, so a change in a
+distribution or a tool server surfaces here rather than in somebody's installation. And it
+can be started by hand against any tag.
+
 ## The two jobs
 
-`server-linux` takes the published Linux archive and runs `run-checks.sh` inside each
+`server-linux` takes each published Linux archive, Intel and Arm, and runs `run-checks.sh` inside each
 distribution, with the container network off, so a pass also says the recorder needs nothing
 fetched. The checks are: it starts, `init` writes a usable folder, a fail mode a tap cannot
 honour is refused and leaves nothing behind, a real stdio session is recorded, the receipts
@@ -37,13 +48,14 @@ version means a renamed tool shows up here as a failure with a version to point 
     docker run --rm --network none -v "$PWD/kit:/kit" -w /kit \
       alpine:3.21 /bin/sh /kit/run-checks.sh /kit
 
-Swap the image for any of the ones in the workflow. With no Docker, the same script runs
+Pass `linux-arm64` instead of `linux-x86_64` on an Arm machine. Swap the image for any of
+the ones in the workflow. With no Docker, the same script runs
 against an extracted root filesystem under `chroot`, which is how it was first rehearsed.
 
 ## What is not covered, and why
 
-- **arm64 Linux.** That archive exists and nothing here runs it. These runners are x86_64,
-  so an arm64 claim would rest on a cross-check rather than on a run.
+- **Anything below the binary.** A pass says this archive works on this distribution. It
+  says nothing about the kernel, the filesystem or the container runtime underneath.
 - **Tool servers that need an account, a key or a running database.** Out by choice: a test
   that needs a secret is a test that breaks for everybody who forks this repository.
 - **Windows and macOS.** The release workflow starts each of those archives on its own

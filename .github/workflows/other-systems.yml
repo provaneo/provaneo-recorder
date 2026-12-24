@@ -4,11 +4,10 @@
 name: other systems
 
 on:
-  # Called by release.yml once a release is published, rather than triggered by the
-  # release itself. A release created by a workflow using github.token raises an event
-  # that GitHub will not start another workflow from, so `release: published` here would
-  # never fire and would fail by silence: the only sign would be a run that is not there.
-  # Being called keeps it in the same run, with no personal token to hold.
+  # Called by release.yml once the release is published, not triggered by the release
+  # event. A release created with github.token raises no event that starts another
+  # workflow, so waiting for one would mean this never ran after a release and nobody
+  # would see it not running.
   workflow_call:
     inputs:
       tag:
@@ -17,7 +16,7 @@ on:
         type: string
   schedule:
     # Monday morning, so a change in a distribution or a tool server shows up here rather
-    # than in somebody's installation.
+    # than in somebody's installation. No tag on this path, so it takes the latest release.
     - cron: "41 7 * * 1"
   workflow_dispatch:
     inputs:
@@ -34,17 +33,23 @@ env:
 
 jobs:
   server-linux:
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.system.name }}, ${{ matrix.chip.name }}
+    runs-on: ${{ matrix.chip.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        # Both archives, because they are two binaries. They come off two different
+        # machines and only one of them was ever run on a machine that did not build it.
+        # Arm runners are free for public repositories, the same as the Intel ones.
+        chip:
+          - { name: Intel, runner: ubuntu-24.04, platform: linux-x86_64 }
+          - { name: Arm, runner: ubuntu-24.04-arm, platform: linux-arm64 }
         # The image tags are the ones an operator would choose, so they keep receiving
         # security updates and this test keeps measuring the distribution rather than a
         # frozen copy of it. A C library version is named beside each one as a reminder of
         # why it is here: these are not variations on one system.
-        include:
+        system:
           - { name: Ubuntu 24.04 LTS (glibc 2.39), image: "ubuntu:24.04" }
           - { name: Ubuntu 22.04 LTS (glibc 2.35), image: "ubuntu:22.04" }
           - { name: Debian 13 (glibc 2.41), image: "debian:13-slim" }
@@ -57,50 +62,56 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Take the published download
-        run: tests/other-systems/fetch-release.sh "${{ inputs.tag }}" linux-x86_64 kit
+        run: tests/other-systems/fetch-release.sh "${{ inputs.tag }}" ${{ matrix.chip.platform }} kit
 
-      - name: Run the checks on ${{ matrix.name }}
+      - name: Run the checks on ${{ matrix.system.name }}
         run: |
           cp tests/other-systems/run-checks.sh tests/other-systems/mcp-stub.sh \
              tests/other-systems/session.jsonl kit/
           docker run --rm --network none -v "$PWD/kit:/kit" -w /kit \
-            "${{ matrix.image }}" /bin/sh /kit/run-checks.sh /kit
+            "${{ matrix.system.image }}" /bin/sh /kit/run-checks.sh /kit
 
   tool-servers:
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.server.name }}, ${{ matrix.chip.name }}
+    runs-on: ${{ matrix.chip.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        chip:
+          - { name: Intel, runner: ubuntu-24.04, platform: linux-x86_64 }
+          - { name: Arm, runner: ubuntu-24.04-arm, platform: linux-arm64 }
         # Real tool servers, each pinned, each one that runs with no account and no secret.
         # A version is pinned so that a changed tool name shows up as a failure here with a
         # version to point at, rather than as a silent difference between two runs.
-        include:
+        # A plain dimension, not include: an include whose keys are not matrix keys is
+        # merged into every combination instead of expanding it, which would quietly leave
+        # one server tested and three not.
+        server:
           - name: Files (server-filesystem 2.5.0)
             package: "@modelcontextprotocol/server-filesystem@2.5.0"
             arguments: SANDBOX
             tool: write_file
             call: '{"path":"SANDBOX/q4.csv","content":"revenue,41200"}'
-            server: secure-filesystem-server
+            records_as: secure-filesystem-server
           - name: Memory (server-memory 2.2.4)
             package: "@modelcontextprotocol/server-memory@2.2.4"
             arguments: ""
             tool: create_entities
             call: '{"entities":[{"name":"Q4 report","entityType":"document","observations":["filed on the 24th"]}]}'
-            server: memory-server
+            records_as: memory-server
           - name: Reference server (server-everything 2.5.0)
             package: "@modelcontextprotocol/server-everything@2.5.0"
             arguments: stdio
             tool: echo
             call: '{"message":"q4 filed"}'
-            server: mcp-servers/everything
+            records_as: mcp-servers/everything
           - name: Reasoning (server-sequential-thinking 2.2.2)
             package: "@modelcontextprotocol/server-sequential-thinking@2.2.2"
             arguments: ""
             tool: sequentialthinking
             call: '{"thought":"Check the quarter figures","nextThoughtNeeded":false,"thoughtNumber":1,"totalThoughts":1}'
-            server: sequential-thinking-server
+            records_as: sequential-thinking-server
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
@@ -108,15 +119,15 @@ jobs:
           node-version: 24
 
       - name: Take the published download
-        run: tests/other-systems/fetch-release.sh "${{ inputs.tag }}" linux-x86_64 kit
+        run: tests/other-systems/fetch-release.sh "${{ inputs.tag }}" ${{ matrix.chip.platform }} kit
 
-      - name: Record a real session through ${{ matrix.name }}
+      - name: Record a real session through ${{ matrix.server.name }}
         env:
-          TOOL: ${{ matrix.tool }}
-          SERVER: ${{ matrix.server }}
-          PACKAGE: ${{ matrix.package }}
-          ARGUMENTS: ${{ matrix.arguments }}
-          CALL: ${{ matrix.call }}
+          TOOL: ${{ matrix.server.tool }}
+          SERVER: ${{ matrix.server.records_as }}
+          PACKAGE: ${{ matrix.server.package }}
+          ARGUMENTS: ${{ matrix.server.arguments }}
+          CALL: ${{ matrix.server.call }}
         run: |
           set -eu
           mkdir -p sandbox
