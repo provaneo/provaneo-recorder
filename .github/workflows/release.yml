@@ -269,7 +269,10 @@ jobs:
     # name shadowing the branch. So the job as a whole runs for a tag and nothing else, and
     # a manual run builds and packages every leg without publishing anything.
     if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
+    # Pinned, not latest: the runner image is part of the toolchain. `ubuntu-latest`
+    # moved to 26.04 while a build comparison ran on 24.04, which was enough on its own
+    # to change the bytes of a binary built from the same source and the same pinned Rust.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -376,7 +379,10 @@ jobs:
     # publishing an image is a deliberate act rather than a side effect of going public. The
     # tag gate is the third, for the same reason the publish job carries one.
     if: ${{ startsWith(github.ref, 'refs/tags/') && !github.event.repository.private && vars.PUBLISH_IMAGE == 'true' }}
-    runs-on: ubuntu-latest
+    # Pinned, not latest: the runner image is part of the toolchain. `ubuntu-latest`
+    # moved to 26.04 while a build comparison ran on 24.04, which was enough on its own
+    # to change the bytes of a binary built from the same source and the same pinned Rust.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5

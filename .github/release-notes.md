@@ -53,14 +53,16 @@ see the call. A refused call is recorded as failed, because this program is what
 it; a forwarded one is recorded as `unknown`, because it reached the agent and nobody here
 watched how it went.
 
-**You can check that a download came from the source you can read.** Two machines, in two
-different directories, now build each release commit and the digests are compared, so the
-claim is measured rather than asserted. `docs/reproducing-a-build.md` has the steps for
-doing it yourself, including the two details that decide whether your build matches, and
-names which downloads the claim covers: the Linux and Windows x86_64 archives. The two
-Arm archives are not compared, and nothing here claims them. The archives themselves are
-now built deterministically, with sorted entries and every file carrying the commit's own
-time, so that comparing two of them says something about the build.
+**Steps for rebuilding a download yourself, and an honest result.** You can check a
+download's checksum and its signature, and both tell you the file is the one we published.
+Neither tells you it came from the source you can read. `docs/reproducing-a-build.md` has
+the steps for building it yourself, and says plainly what happened when we tried: two
+builds of this commit still differ, in ways that are not caused by the build path, and we
+have not yet found the cause. So this release makes NO claim that you can rebuild it and
+match our bytes. The page is a method and a record of what we measured, not a promise, and
+it stays that way until a release exists whose binary somebody can rebuild. The archives
+are now built deterministically, with sorted entries and every file carrying the commit's
+own time, which is one of the reasons removed rather than a result.
 
 **The sending token can expire.** Set `ship.token_endpoint` and the recorder exchanges the
 token in your file for one scoped to your tenant and to submitting receipts, good for an

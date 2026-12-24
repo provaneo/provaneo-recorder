@@ -1,8 +1,23 @@
 name: reproducible
 
 # Does the same commit give the same binary on two different machines, in two different
-# directories? That is the only question here, and the answer is measured rather than
-# argued: four runners build, and one job compares.
+# directories? That is the only question here, and as of v0.1.9 the measured answer is NO:
+# run 51629049695 found both pairs different, and remapping every machine path away still
+# leaves two binaries 32 bytes apart. So nothing published claims reproducibility, and this
+# workflow exists to find the cause rather than to prove a result. docs/reproducing-a-build.md
+# says the same thing to a reader.
+#
+# Two faults to avoid here, both learned the hard way on the record format's own release:
+#   * A job that compares two rebuilds with each other and never with the PUBLISHED file
+#     answers a question about itself. It can go green while the download nobody can
+#     rebuild sits on the release page. Pass `tag` and this job fetches that release's
+#     archive, checks it against the published checksums first so that a bad download
+#     cannot look like a reproducibility failure, and compares the rebuild against the
+#     binary inside it.
+#   * The runner image is part of the toolchain. `ubuntu-latest` moved to 26.04 while a
+#     comparison ran on 24.04: same source, same pinned Rust, different C toolchain,
+#     different bytes. Every image here is pinned, and the release workflow pins the same
+#     ones. Check both whenever either changes.
 #
 # Three things make the answer yes, and all three are load-bearing:
 #   * The toolchain is pinned in rust-toolchain.toml. Without that the claim lasts until
@@ -24,6 +39,14 @@ name: reproducible
 # and nobody should be able to hold a release up while they work out why two builds differ.
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: >-
+          A published tag, such as v0.1.9. Given one, the rebuild is compared against the
+          binary inside that release's own archive rather than only against the other
+          rebuild, which is the only comparison that can prove what a page would claim.
+        required: false
+        type: string
   schedule:
     - cron: "40 5 * * 1"
 
@@ -138,7 +161,6 @@ jobs:
             echo "$chip, machine two, another directory: $two"
             if [ "$one" != "$two" ]; then
               echo "The same commit produced two different $chip binaries." >&2
-              echo "Until this passes, no page may call that download reproducible." >&2
               cmp -l "legs/leg-$chip-one/$chip-one.bin" "legs/leg-$chip-two/$chip-two.bin" \
                 | head -20 >&2 || true
               failed=1
@@ -146,6 +168,36 @@ jobs:
               echo "$chip: byte for byte the same on both machines."
             fi
           done
-          [ "$failed" = 0 ] || exit 1
-          echo "Claimed for the x86_64 Linux and Windows downloads. The two Arm downloads"
-          echo "are not compared here, and nothing claims them."
+          [ "$failed" = 0 ] || {
+            echo "Two rebuilds disagree, so no page may claim a release can be rebuilt." >&2
+            exit 1
+          }
+
+      # The comparison that actually answers the question a reader asks. Without a tag
+      # this is skipped and the job above has only compared rebuilds with each other,
+      # which is a question about itself.
+      - name: And the same as the file that was published
+        if: ${{ inputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag }}"
+          mkdir -p published && cd published
+          base="https://github.com/provaneo/provaneo-recorder/releases/download/$tag"
+          curl -fsSLO "$base/provaneo-recorder-$tag-linux-x86_64.tar.gz"
+          curl -fsSLO "$base/SHA256SUMS"
+          # The published checksums first, so that a corrupted download cannot be read as
+          # a build that failed to reproduce. Those are different findings.
+          grep "linux-x86_64" SHA256SUMS | sha256sum -c -
+          tar -xzf "provaneo-recorder-$tag-linux-x86_64.tar.gz"
+          published=$(sha256sum "provaneo-recorder-$tag-linux-x86_64/provaneo-recorder" | cut -d' ' -f1)
+          rebuilt=$(cat ../legs/leg-linux-one/linux-one.sha256)
+          echo "published: $published"
+          echo "rebuilt:   $rebuilt"
+          if [ "$published" != "$rebuilt" ]; then
+            echo "The published download is not what rebuilding this commit produces." >&2
+            echo "That is the claim's real test, and it has not passed." >&2
+            exit 1
+          fi
+          echo "The published download is byte for byte what this commit rebuilds to."

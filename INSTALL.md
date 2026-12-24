@@ -77,10 +77,11 @@ covers: the list of checksums, not each archive directly, so it tells you the li
 from our release workflow and `sha256sum -c` ties your download to that list.
 
 Both of those tell you the file is the one we published. Neither tells you it came from
-the source you can read. For that, build it yourself and compare:
-[docs/reproducing-a-build.md](docs/reproducing-a-build.md) has the steps, including the
-two details that decide whether your build matches ours, and says which download the
-claim covers and which it does not.
+the source you can read. For that you would build it yourself and compare, and
+[docs/reproducing-a-build.md](docs/reproducing-a-build.md) has the steps. Read what it
+says first: two builds of one commit still differ here for a reason we have not found, so
+that page is a method and a record of what we measured, and this release claims nothing
+about rebuilding it.
 
 ## 2. From source
 

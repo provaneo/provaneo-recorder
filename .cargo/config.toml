@@ -8,11 +8,13 @@
 # inside the remapped workspace path, so two runners agree for a reason that does not hold
 # for anybody building on their own machine in a directory of their own.
 #
-# So the claim is made by building at a FIXED build directory, which is what
-# .github/workflows/reproducible.yml does on two machines in two different clone
-# directories, and what docs/reproducing-a-build.md asks a reader to do. Measured on
-# 24 December 2026: two clones at different paths, one build directory, identical binary;
-# the same clone at two build directories, different binaries.
+# NO CLAIM IS MADE as of 0.1.9. Measured on 24 December 2026: the build directory is one
+# cause and the record format's own source path is another, since it is a path dependency
+# outside the workspace and its panic locations carry its absolute path into the binary.
+# Removing every machine path from the output still leaves two builds 32 bytes apart, with
+# the same strings packed in a different order, and that part is unexplained.
+# .github/workflows/reproducible.yml exists to find it; docs/reproducing-a-build.md tells
+# a reader the same thing. Nothing published says a release can be rebuilt.
 [build]
 rustflags = [
   "--remap-path-prefix=/home/runner/work=/build",

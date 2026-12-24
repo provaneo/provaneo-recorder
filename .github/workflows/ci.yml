@@ -8,7 +8,10 @@ on:
 
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    # Pinned, not latest: the runner image is part of the toolchain. `ubuntu-latest`
+    # moved to 26.04 while a build comparison ran on 24.04, which was enough on its own
+    # to change the bytes of a binary built from the same source and the same pinned Rust.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       # The record's shape lives in the format repository and is a path dependency here, so
@@ -73,7 +76,10 @@ jobs:
     # This job is the other half: a receipt this build produces is checked against the
     # schema and the reader that the format repository publishes, so a change on either
     # side shows up here rather than in somebody's installation.
-    runs-on: ubuntu-latest
+    # Pinned, not latest: the runner image is part of the toolchain. `ubuntu-latest`
+    # moved to 26.04 while a build comparison ran on 24.04, which was enough on its own
+    # to change the bytes of a binary built from the same source and the same pinned Rust.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
