@@ -170,6 +170,14 @@ enum Command {
         /// Decide every captured action this many times and report the latency spread.
         #[arg(long)]
         bench: Option<u32>,
+        /// Sign the bundle with this private key instead of deciding anything. Writes
+        /// `bundle.sig` beside it, which a recorder with `policy.public_key` set then
+        /// checks before it uses the rules.
+        #[arg(long)]
+        sign_with: Option<PathBuf>,
+        /// The name the signature carries, so a reader can tell which key signed it.
+        #[arg(long, default_value = "policy")]
+        key_id: String,
     },
     /// Make a P-256 tenant key pair.
     Keygen {
@@ -267,7 +275,12 @@ fn main() -> std::process::ExitCode {
 fn run() -> Result<(), String> {
     match Cli::parse().command {
         Command::Validate { config } => {
-            let config = Config::load(&config)?;
+            let config_path = config;
+            let config = Config::load(&config_path)?;
+            // Everything a start would read is read here too. A `validate` that says a
+            // configuration is valid and a recorder that then refuses to start with it
+            // are a worse pair than no `validate` at all.
+            readable(&config_path, &config)?;
             println!("configuration is valid.");
             println!("  shape        {:?}", config.recorder.shape);
             println!(
@@ -352,7 +365,7 @@ fn run() -> Result<(), String> {
             }
             let private_path = out.with_extension("private");
             let public_path = out.with_extension("public.json");
-            std::fs::write(&private_path, format!("{private}\n")).map_err(|e| e.to_string())?;
+            recorder_core::sign::write_secret(&private_path, &format!("{private}\n"))?;
             std::fs::write(
                 &public_path,
                 serde_json::to_string_pretty(&public).map_err(|e| e.to_string())? + "\n",
@@ -434,7 +447,12 @@ fn run() -> Result<(), String> {
             fixtures,
             estate,
             bench,
-        } => policy_harness(&bundle, fixtures.as_deref(), &estate, bench),
+            sign_with,
+            key_id,
+        } => match sign_with {
+            Some(key) => policy_sign(&bundle, &key, &key_id),
+            None => policy_harness(&bundle, fixtures.as_deref(), &estate, bench),
+        },
         Command::Replay {
             config,
             capture,
@@ -973,7 +991,7 @@ fn init(args: InitArgs) -> Result<(), String> {
 
     let epoch = time::now()[..7].to_string();
     let (private, public) = sign::keygen()?;
-    std::fs::write(&key_path, &private).map_err(|e| format!("{}: {e}", key_path.display()))?;
+    recorder_core::sign::write_secret(&key_path, &private)?;
     let public_path = dir.join("keys").join("tenant.public.json");
     std::fs::write(
         &public_path,
@@ -1137,6 +1155,18 @@ fn read_cmd(
     }
 }
 
+/// Where the trust root is: what the configuration says, or beside the configuration
+/// itself, which is where `init` puts it. One place, so `validate` and `verify` cannot
+/// disagree about which file is missing.
+fn trust_root_path(config_path: &std::path::Path, config: &Config) -> std::path::PathBuf {
+    config.tenant.trust_root.clone().unwrap_or_else(|| {
+        config_path
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .join("trust-root.json")
+    })
+}
+
 /// Finds the receipt both commands work on and checks it. One path, so the two can never
 /// disagree about what was checked or which receipt it was.
 fn checked(
@@ -1145,12 +1175,7 @@ fn checked(
 ) -> Result<(receipt_core::receipt::Receipt, receipt_core::verify::Report), String> {
     let config = Config::load(config_path)?;
     let spool = config.spool.path.clone();
-    let root_path = config.tenant.trust_root.clone().unwrap_or_else(|| {
-        config_path
-            .parent()
-            .unwrap_or(std::path::Path::new("."))
-            .join("trust-root.json")
-    });
+    let root_path = trust_root_path(config_path, &config);
 
     let segment = read_segment(&spool)?;
     if segment.is_empty() {
@@ -1539,6 +1564,28 @@ fn engine_for(config: &Config) -> Result<(Option<Engine>, Option<Decision>), Str
     };
     match Bundle::load(path) {
         Ok(bundle) => {
+            // Signed first, then valid: there is no point reporting on rules that are not
+            // the ones their owner published.
+            if let Some(key_path) = &config.policy.public_key {
+                match signed_by(path, &bundle, key_path) {
+                    Ok(key_id) => println!(
+                        "provaneo-recorder: the policy bundle is signed by {key_id} and the \
+                         files are the ones that were signed."
+                    ),
+                    Err(e) => {
+                        if config.policy.mode == recorder_core::config::PolicyMode::Enforced {
+                            return Err(e);
+                        }
+                        eprintln!("provaneo-recorder: {e}");
+                        eprintln!(
+                            "provaneo-recorder: rules are in observed mode, so this recorder \
+                             is starting and every receipt will say the decision could not be \
+                             relied on."
+                        );
+                        return Ok((None, Some(unevaluated("bundle_signature_invalid"))));
+                    }
+                }
+            }
             let problems = bundle.validate();
             if !problems.is_empty() {
                 let report = problems.join("\n  ");
@@ -1572,22 +1619,105 @@ fn engine_for(config: &Config) -> Result<(Option<Engine>, Option<Decision>), Str
                 "provaneo-recorder: recording continues in observed mode and every receipt \
                  will say the rules could not be read."
             );
-            Ok((
-                None,
-                Some(Decision {
-                    decision: "not_evaluated".into(),
-                    reason: Some("bundle_unreadable".into()),
-                    bundle_id: String::new(),
-                    bundle_digest: String::new(),
-                    bundle_version: String::new(),
-                    matched: Vec::new(),
-                    engine: recorder_policy::engine_version(),
-                    evaluated_in_us: 0,
-                    obligations: Vec::new(),
-                }),
-            ))
+            Ok((None, Some(unevaluated("bundle_unreadable"))))
         }
     }
+}
+
+/// What every receipt says when the rules could not be used at all. Never an allow: the
+/// receipt says nobody decided, which is the only honest thing it can say.
+fn unevaluated(reason: &str) -> Decision {
+    Decision {
+        decision: "not_evaluated".into(),
+        reason: Some(reason.into()),
+        bundle_id: String::new(),
+        bundle_digest: String::new(),
+        bundle_version: String::new(),
+        matched: Vec::new(),
+        engine: recorder_policy::engine_version(),
+        evaluated_in_us: 0,
+        obligations: Vec::new(),
+    }
+}
+
+/// Reads every file the configuration names, in the same way a run would. Returns the
+/// first thing a run would refuse to start without.
+fn readable(config_path: &std::path::Path, config: &Config) -> Result<(), String> {
+    config.selectors()?;
+    recorder_core::sign::Key::load(&config.tenant.private_key, &config.key_id())?;
+    let root = trust_root_path(config_path, config);
+    let text = std::fs::read_to_string(&root).map_err(|e| {
+        format!(
+            "{}: {e}\nWithout the trust root nothing can check the signatures on the \
+             receipts this configuration writes. `init` writes it; tenant.trust_root says \
+             where it is.",
+            root.display()
+        )
+    })?;
+    receipt_core::keys::TrustRoot::from_json(&text)
+        .map_err(|e| format!("{}: {e}", root.display()))?;
+    for path in [
+        config
+            .ship
+            .as_ref()
+            .and_then(|ship| ship.token_file.as_ref()),
+        config
+            .telemetry
+            .as_ref()
+            .and_then(|telemetry| telemetry.otlp_token_file.as_ref()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        std::fs::read_to_string(path).map_err(|e| {
+            format!(
+                "{}: {e}\nThis configuration names a token file that is not there, so the \
+                 first attempt to send anything would fail.",
+                path.display()
+            )
+        })?;
+        if let Some(warning) = recorder_core::sign::readable_by_others(path) {
+            eprintln!("{warning}");
+        }
+    }
+    if config.policy.bundle.is_some() {
+        engine_for(config)?;
+    }
+    Ok(())
+}
+
+/// Who signed this bundle, or why the signature cannot be relied on.
+fn signed_by(
+    dir: &std::path::Path,
+    bundle: &Bundle,
+    key_path: &std::path::Path,
+) -> Result<String, String> {
+    let text =
+        std::fs::read_to_string(key_path).map_err(|e| format!("{}: {e}", key_path.display()))?;
+    let jwk: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| format!("{}: not a public key: {e}", key_path.display()))?;
+    recorder_policy::signature::check(dir, bundle, &jwk)
+}
+
+/// Signs a bundle, so that a recorder can tell the rules their owner published from the
+/// rules somebody with write access left in the directory.
+fn policy_sign(
+    dir: &std::path::Path,
+    key_path: &std::path::Path,
+    key_id: &str,
+) -> Result<(), String> {
+    let bundle = Bundle::load(dir)?;
+    let key = recorder_core::sign::Key::load(key_path, key_id)?;
+    let written = recorder_policy::signature::write(dir, &bundle, &key)?;
+    println!("bundle    {} version {}", bundle.id, bundle.version);
+    println!("digest    {}", bundle.digest);
+    println!("signed    {} as {key_id}", written.display());
+    println!(
+        "\nPoint policy.public_key at the public half of that key. A recorder in enforced \
+         mode will not start without it, and any change to the rules after this needs \
+         signing again."
+    );
+    Ok(())
 }
 
 /// The test harness: a bundle, a set of captured actions, and the decision each one

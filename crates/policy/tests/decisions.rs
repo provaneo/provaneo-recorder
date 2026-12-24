@@ -122,6 +122,53 @@ fn the_digest_covers_the_rules_and_changes_when_they_do() {
     assert_ne!(before, after, "a rule changed and the digest did not");
 }
 
+/// The point of modelling the estate and the server as entities rather than as two more
+/// strings: a rule about an estate covers a tool nobody had added when it was written.
+#[test]
+fn a_rule_about_an_estate_covers_a_tool_it_never_names() {
+    let dir = tempdir("hierarchy");
+    copy_bundle(&dir);
+    let policy = dir.join("policies/90-estate.cedar");
+    std::fs::write(
+        &policy,
+        "@id(\"estate.nothing-in-this-one\")\n\
+         forbid (principal, action == Action::\"call\", resource)\n\
+         when { resource in Estate::\"example-files\" };\n",
+    )
+    .expect("writable");
+    let manifest = dir.join("bundle.json");
+    let text = std::fs::read_to_string(&manifest).expect("readable");
+    std::fs::write(
+        &manifest,
+        text.replace(
+            "\"policies/00-tools.cedar\"",
+            "\"policies/00-tools.cedar\",\n    \"policies/90-estate.cedar\"",
+        ),
+    )
+    .expect("writable");
+
+    let engine = recorder_policy::Engine::new(Bundle::load(&dir).expect("the bundle loads"));
+    let entry = Entry::parse(WRITE_BY_THE_NAMED_AGENT).expect("entry parses");
+    let fallback = json!({ "type": "system" });
+    let observed = entry
+        .observe(&Deployment {
+            principal: &fallback,
+            estate: "example-files",
+            selectors: &[],
+        })
+        .expect("the adapter records it");
+    let decision = engine.evaluate(&observed);
+
+    assert_eq!(decision.decision, "deny");
+    assert!(
+        decision
+            .matched
+            .contains(&"estate.nothing-in-this-one".to_string()),
+        "the estate rule is the one that matched: {:?}",
+        decision.matched
+    );
+}
+
 #[test]
 fn a_bundle_that_states_no_default_is_refused() {
     let dir = tempdir("no-default");
@@ -185,5 +232,85 @@ fn copy_bundle(into: &std::path::Path) {
         "policies/10-payments.cedar",
     ] {
         std::fs::copy(from.join(name), into.join(name)).expect("copy");
+    }
+}
+
+mod signature {
+    use super::{copy_bundle, tempdir};
+    use recorder_policy::bundle::Bundle;
+    use recorder_policy::signature;
+
+    fn key(dir: &std::path::Path, name: &str) -> recorder_core::sign::Key {
+        let (private, public) = recorder_core::sign::keygen().expect("a key pair");
+        let path = dir.join(format!("{name}.private"));
+        recorder_core::sign::write_secret(&path, &private).expect("writable");
+        std::fs::write(
+            dir.join(format!("{name}.public.json")),
+            serde_json::to_string(&public).expect("a jwk"),
+        )
+        .expect("writable");
+        recorder_core::sign::Key::load(&path, name).expect("the key loads")
+    }
+
+    fn public(dir: &std::path::Path, name: &str) -> serde_json::Value {
+        let text = std::fs::read_to_string(dir.join(format!("{name}.public.json")))
+            .expect("the public half");
+        serde_json::from_str(&text).expect("a jwk")
+    }
+
+    #[test]
+    fn a_signed_bundle_checks_out_and_an_edited_one_does_not() {
+        let dir = tempdir("signed");
+        copy_bundle(&dir);
+        let signing = key(&dir, "owner");
+
+        let bundle = Bundle::load(&dir).expect("loads");
+        signature::write(&dir, &bundle, &signing).expect("signed");
+        let bundle = Bundle::load(&dir).expect("loads again");
+        assert_eq!(
+            signature::check(&dir, &bundle, &public(&dir, "owner")).expect("checks out"),
+            "owner"
+        );
+
+        // One character of one rule, which is all it takes.
+        let policy = dir.join("policies/00-tools.cedar");
+        let text = std::fs::read_to_string(&policy).expect("readable");
+        std::fs::write(&policy, text.replace("write_file", "write_anything")).expect("writable");
+        let changed = Bundle::load(&dir).expect("still loads");
+        let error = signature::check(&dir, &changed, &public(&dir, "owner"))
+            .expect_err("a changed bundle must not pass");
+        assert!(
+            error.contains("changed since they were signed"),
+            "it says what happened: {error}"
+        );
+    }
+
+    #[test]
+    fn a_signature_by_another_key_is_not_this_owners_signature() {
+        let dir = tempdir("other-key");
+        copy_bundle(&dir);
+        let theirs = key(&dir, "somebody-else");
+        key(&dir, "owner");
+
+        let bundle = Bundle::load(&dir).expect("loads");
+        signature::write(&dir, &bundle, &theirs).expect("signed");
+        let bundle = Bundle::load(&dir).expect("loads again");
+        let error = signature::check(&dir, &bundle, &public(&dir, "owner"))
+            .expect_err("another key's signature must not pass");
+        assert!(
+            error.contains("does not check out"),
+            "it says the signature failed: {error}"
+        );
+    }
+
+    #[test]
+    fn a_bundle_with_no_signature_beside_it_says_how_to_make_one() {
+        let dir = tempdir("unsigned");
+        copy_bundle(&dir);
+        key(&dir, "owner");
+        let bundle = Bundle::load(&dir).expect("loads");
+        let error = signature::check(&dir, &bundle, &public(&dir, "owner"))
+            .expect_err("an unsigned bundle must not pass");
+        assert!(error.contains("--sign-with"), "{error}");
     }
 }

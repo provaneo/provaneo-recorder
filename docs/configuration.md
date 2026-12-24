@@ -42,6 +42,14 @@ verifiable, because the trust root publishes every epoch with its validity windo
 | --- | --- | --- |
 | `mode` | `observed`, `enforced` | Defaults to `observed`. |
 | `bundle` | path | Absent until you compile one. `enforced` with no bundle is refused at load, because it would mean an implicit allow. |
+| `public_key` | path | The public half of the key the bundle is signed with, as `keygen` writes it. Set it and `bundle.sig` is checked before the rules are used. `enforced` without it is refused: rules nobody signed are rules anyone who can write to the directory can change, and the digest in your receipts would follow them. |
+
+Sign a bundle with `provaneo-recorder policy --bundle <dir> --sign-with <private key>`,
+which writes `bundle.sig` beside it. The signature covers the bundle's identifier, its
+version and the digest of every file that was read, so a rule changed afterwards stops the
+recorder rather than being used. In observed mode a signature that does not check out is
+not fatal: the recorder starts, says so, and records `not_evaluated` on every receipt with
+that as the reason.
 
 Until the engine ships, every receipt records `decision: not_evaluated` with a reason.
 That is the honest value. An action nobody evaluated has not been allowed, it has been
@@ -289,3 +297,12 @@ log = "example-files"
 token_file = "run/keys/witness.token"
 min_receipts = 1
 ```
+
+## Files holding a secret
+
+`init` writes the tenant's private key readable by its owner alone, where the system has
+such a thing. A token file is yours to place, and the recorder says so on startup when a
+file holding a secret can be read by other accounts on the machine. It is a warning and
+not a refusal, because you may have given another account deliberate access and a recorder
+that will not start is a recorder that records nothing. Nothing in the product ever prints
+a key or a token, in a log, a receipt or a span.

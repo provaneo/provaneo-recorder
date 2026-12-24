@@ -11,6 +11,7 @@
 //! customer's asked for.
 
 pub mod bundle;
+pub mod signature;
 
 use bundle::{Bundle, Default_};
 use cedar_policy::{
@@ -18,7 +19,7 @@ use cedar_policy::{
 };
 use recorder_core::record::{Decision, Observed};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::time::Instant;
 
@@ -76,7 +77,7 @@ impl Engine {
     fn decide(&self, observed: &Observed) -> Result<Decision, String> {
         let principal = principal_entity(&observed.principal)?;
         let agent = agent_entity(&observed.agent)?;
-        let tool = tool_entity(&observed.action)?;
+        let (estate, resource, tool) = tool_entities(&observed.action)?;
         let action = EntityUid::from_str("Action::\"call\"").map_err(|e| e.to_string())?;
 
         let context = Context::from_pairs([
@@ -104,8 +105,11 @@ impl Engine {
         )
         .map_err(|e| format!("request does not fit the bundle's schema: {e}"))?;
 
-        let entities = Entities::from_entities([principal, agent, tool], Some(&self.bundle.schema))
-            .map_err(|e| format!("entities do not fit the bundle's schema: {e}"))?;
+        let entities = Entities::from_entities(
+            [principal, agent, estate, resource, tool],
+            Some(&self.bundle.schema),
+        )
+        .map_err(|e| format!("entities do not fit the bundle's schema: {e}"))?;
 
         let response = Authorizer::new().is_authorized(&request, &self.bundle.policies, &entities);
         let errors: Vec<String> = response
@@ -232,16 +236,58 @@ fn agent_entity(agent: &Value) -> Result<Entity, String> {
 
 /// The tool, named `<estate>/<tool>` so that the same tool name in two estates is two
 /// different things to a rule, which is what an operator means by it.
-fn tool_entity(action: &Value) -> Result<Entity, String> {
+/// The three entities a call reaches, innermost last: the estate it lives in, the server
+/// or agent it is served by, and the tool itself. They are a hierarchy rather than three
+/// strings on one entity, so a rule can say `resource in Estate::"production"` and go on
+/// being true for a tool nobody had added when the rule was written.
+///
+/// Every value here is one a receipt records. Cedar's own word for the thing an action is
+/// aimed at is the resource, and in this model that is the tool; the entity called
+/// `Resource` is the server the tool is served by, which is what the receipt's resource
+/// block names.
+fn tool_entities(action: &Value) -> Result<(Entity, Entity, Entity), String> {
     let tool = action
         .get("tool")
         .and_then(Value::as_str)
         .ok_or("the action names no tool")?;
-    let estate = action
-        .get("resource")
+    let resource = action.get("resource");
+    let estate = resource
         .and_then(|r| r.get("estate"))
         .and_then(Value::as_str)
         .unwrap_or("unknown");
+    let server = resource
+        .and_then(|r| r.get("server").or_else(|| r.get("agent")))
+        .and_then(Value::as_str);
+
+    let estate_entity = entity(
+        "Estate",
+        estate,
+        HashMap::from([(
+            "name".to_string(),
+            RestrictedExpression::new_string(estate.into()),
+        )]),
+    )?;
+
+    // A call whose server the adapter could not read still belongs to its estate, so the
+    // middle of the hierarchy is named for what is known rather than left out, which
+    // would make `in` behave differently for the same tool on two runs.
+    let server_name = server.unwrap_or("unknown");
+    let mut resource_attrs = HashMap::from([(
+        "name".to_string(),
+        RestrictedExpression::new_string(server_name.into()),
+    )]);
+    if let Some(kind) = resource.and_then(|r| r.get("kind")).and_then(Value::as_str) {
+        resource_attrs.insert(
+            "kind".to_string(),
+            RestrictedExpression::new_string(kind.into()),
+        );
+    }
+    let resource_entity = entity_in(
+        "Resource",
+        &format!("{estate}/{server_name}"),
+        resource_attrs,
+        [estate_entity.uid()],
+    )?;
 
     let mut attrs = HashMap::new();
     attrs.insert(
@@ -264,17 +310,20 @@ fn tool_entity(action: &Value) -> Result<Entity, String> {
             );
         }
     }
-    if let Some(server) = action
-        .get("resource")
-        .and_then(|r| r.get("server").or_else(|| r.get("agent")))
-        .and_then(Value::as_str)
-    {
+    if let Some(server) = server {
         attrs.insert(
             "server".to_string(),
             RestrictedExpression::new_string(server.into()),
         );
     }
-    entity("Tool", &format!("{estate}/{tool}"), attrs)
+    let tool_entity = entity_in(
+        "Tool",
+        &format!("{estate}/{tool}"),
+        attrs,
+        [resource_entity.uid()],
+    )?;
+
+    Ok((estate_entity, resource_entity, tool_entity))
 }
 
 fn entity(
@@ -282,13 +331,22 @@ fn entity(
     id: &str,
     attrs: HashMap<String, RestrictedExpression>,
 ) -> Result<Entity, String> {
+    entity_in(kind, id, attrs, [])
+}
+
+fn entity_in(
+    kind: &str,
+    id: &str,
+    attrs: HashMap<String, RestrictedExpression>,
+    parents: impl IntoIterator<Item = EntityUid>,
+) -> Result<Entity, String> {
     let uid = EntityUid::from_type_name_and_id(
         cedar_policy::EntityTypeName::from_str(kind).map_err(|e| e.to_string())?,
         // Infallible in Cedar: an entity id is any string, so the error type is
         // uninhabited and a `?` here would be dead code that newer compilers reject.
         cedar_policy::EntityId::new(id),
     );
-    Entity::new(uid, attrs, HashSet::new()).map_err(|e| format!("{kind}: {e}"))
+    Entity::new(uid, attrs, parents.into_iter().collect()).map_err(|e| format!("{kind}: {e}"))
 }
 
 /// What a rule can match on besides names: the argument names of a tool call, or the

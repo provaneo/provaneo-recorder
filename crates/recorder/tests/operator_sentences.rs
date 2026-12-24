@@ -152,3 +152,63 @@ fn a_receipt_cannot_pass_when_there_was_nothing_to_check_the_signature_against()
         );
     }
 }
+
+/// `validate` said a configuration was valid and the recorder then refused to start with
+/// it, which is the one thing that command exists not to do.
+#[test]
+fn validate_refuses_what_a_start_would_refuse() {
+    let dir = tempdir("validate");
+    let out = init(&dir, &["--fail-mode", "open", "--when-full", "keep-oldest"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let config = dir.join("recorder.toml");
+
+    let valid = |what: &str| {
+        let out = recorder()
+            .args(["validate", "--config"])
+            .arg(&config)
+            .output()
+            .expect("validate runs");
+        assert!(
+            !out.status.success(),
+            "validate passed a configuration a start refuses: {what}\n{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+
+    // A facet declared over a key file that is not there.
+    let text = std::fs::read_to_string(&config).expect("the configuration");
+    std::fs::write(
+        &config,
+        format!(
+            "{text}\n[[selector]]\nname = \"file\"\nfrom = \"path\"\ntransform = \"hash\"\nkey_file = \"{}\"\n",
+            dir.join("absent.key").display().to_string().replace('\\', "\\\\")
+        ),
+    )
+    .expect("writable");
+    valid("a selector key file that does not exist");
+
+    // The trust root, without which nothing can check the receipts this writes.
+    std::fs::write(&config, &text).expect("writable");
+    std::fs::rename(dir.join("trust-root.json"), dir.join("moved.json")).expect("moved");
+    valid("a missing trust root");
+    std::fs::rename(dir.join("moved.json"), dir.join("trust-root.json")).expect("moved back");
+
+    // And the configuration it started from is still valid, so these are the settings
+    // being refused rather than the command refusing everything.
+    let out = recorder()
+        .args(["validate", "--config"])
+        .arg(&config)
+        .output()
+        .expect("validate runs");
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

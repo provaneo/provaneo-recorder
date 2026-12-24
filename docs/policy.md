@@ -62,12 +62,30 @@ will later show an auditor.
 | --- | --- |
 | `Principal` | `type`, `idp`, `delegation_id` |
 | `Agent` | `name`, `version`, `runtime` |
+| `Estate` | `name` |
+| `Resource` | `name`, `kind` |
 | `Tool` | `name`, `estate`, `protocol`, `transport`, `tool_digest`, `server` |
 
 The request is `principal` acting on a `Tool` under `Action::"call"`, with the calling
 agent and the observed selectors in the context. A tool is named `<estate>/<tool>`, so
 the same tool name in two estates is two different things to a rule, which is what an
 operator means by it.
+
+The last three are a hierarchy, innermost last: a tool is served by a server or another
+agent, and that sits in one of your estates. So a rule can be written about a whole estate
+and go on being true for a tool nobody had added when it was written:
+
+```
+@id("estate.production.no-deletes-from-an-agent")
+forbid (principal, action == Action::"call", resource)
+when { resource in Estate::"production" && resource.name like "delete*" };
+```
+
+Cedar's own word for the thing an action is aimed at is the resource, and here that is the
+tool. The entity named `Resource` is the server the tool is served by, which is what the
+receipt's resource block names. Where the adapter could not read the server, it is named
+`unknown` rather than left out, so `in` behaves the same way for the same tool on every
+run.
 
 No parameter value is anywhere in the model, because no parameter value leaves the
 recorder. A rule can match on the names of the arguments or the kinds of part sent, which
@@ -164,9 +182,31 @@ could not be read, and records `not_evaluated` with that reason on every receipt
 recorder that stops recording when the rules break has lost the evidence as well as the
 rules.
 
+## Signing a bundle
+
+A digest and a signature answer different questions. The digest in every receipt says
+which rules decided it, so two people can agree they are looking at the same bundle. It
+says nothing about who published those rules: anyone who can write to the bundle directory
+can change a rule, and the digest simply follows them.
+
+```
+provaneo-recorder policy --bundle rules/ --sign-with keys/policy.private --key-id acme/policy-2026-12
+```
+
+That writes `rules/bundle.sig`, a short statement naming the bundle, its version and the
+digest of the files that were read, with a signature over it. Point `policy.public_key` at
+the public half, and the recorder checks it before it uses the rules. Enforced mode will
+not start without it.
+
+The signing key is not the key that signs your receipts, and it should not be: the receipt
+key lives wherever the recorder runs, and the policy key belongs wherever your rules are
+reviewed.
+
 ## Examples are illustrations
 
 `examples/policy-bundle` exists so the engine has something to run and a reader has
-something to copy the shape of. Nothing loads it automatically, each file says in its
+something to copy the shape of. Its `schema.cedarschema` is a working schema, not a
+sketch: it is the file the bundle names and the one the engine validates against, and the
+entity model in it is the model described above. Nothing loads the example automatically, each file says in its
 header that it is an illustration and not a recommendation, and no rule in it is a
 baseline, a starting point or a best practice.

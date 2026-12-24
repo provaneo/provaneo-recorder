@@ -128,6 +128,11 @@ pub struct PolicySection {
     /// Absent until a bundle is supplied. Enforced mode without one is refused on load.
     #[serde(default)]
     pub bundle: Option<PathBuf>,
+    /// The public half of the key the bundle is signed with, as `keygen` writes it.
+    /// Enforced mode without one is refused: rules that nobody signed are rules anyone
+    /// who can write to the directory can change.
+    #[serde(default)]
+    pub public_key: Option<PathBuf>,
 }
 
 impl Default for PolicySection {
@@ -135,6 +140,7 @@ impl Default for PolicySection {
         Self {
             mode: PolicyMode::Observed,
             bundle: None,
+            public_key: None,
         }
     }
 }
@@ -398,6 +404,7 @@ impl Config {
         for path in [
             self.tenant.trust_root.as_mut(),
             self.policy.bundle.as_mut(),
+            self.policy.public_key.as_mut(),
             self.ship.as_mut().and_then(|ship| ship.token_file.as_mut()),
         ]
         .into_iter()
@@ -436,6 +443,16 @@ impl Config {
             return Err(
                 "policy.mode is enforced and no bundle is configured. Enforced mode with no \
                  bundle would mean an implicit allow, which this recorder does not have."
+                    .into(),
+            );
+        }
+        if self.policy.mode == PolicyMode::Enforced && self.policy.public_key.is_none() {
+            return Err(
+                "policy.mode is enforced and policy.public_key is not set. A bundle nobody \
+                 signed is a bundle anyone who can write to its directory can change, and \
+                 the digest in the receipts would follow them. Sign the bundle with \
+                 `provaneo-recorder policy --bundle <dir> --sign-with <key>` and point \
+                 half of that key."
                     .into(),
             );
         }

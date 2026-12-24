@@ -3,6 +3,13 @@
 // Every attribute here is something a receipt records, which is the point: anything a
 // policy can read is something the record will show an auditor afterwards. No parameter
 // value appears, because no parameter value leaves the recorder.
+//
+// The three things a call reaches are a hierarchy, innermost last: a tool is served by a
+// server or another agent, and that sits in one of your estates. A rule written as
+// `resource in Estate::"production"` therefore goes on being true for a tool nobody had
+// added when the rule was written. Cedar's own word for the thing an action is aimed at
+// is the resource, and here that is the tool; the entity named `Resource` is the server,
+// which is what the receipt's resource block names.
 
 entity Principal = {
   "type": String,
@@ -16,7 +23,16 @@ entity Agent = {
   "runtime"?: String,
 };
 
-entity Tool = {
+entity Estate = {
+  "name": String,
+};
+
+entity Resource in [Estate] = {
+  "name": String,
+  "kind"?: String,
+};
+
+entity Tool in [Resource] = {
   "name": String,
   "estate": String,
   "protocol"?: String,
