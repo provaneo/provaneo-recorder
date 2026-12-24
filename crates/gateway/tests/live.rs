@@ -152,6 +152,9 @@ struct Watched {
     observations: Mutex<Vec<Observation>>,
     decision: Option<Decision>,
     notes: Mutex<Vec<String>>,
+    /// What `overflow = "stop"` looks like to the gateway: the recorder telling it that
+    /// nothing further can be written.
+    stopped: bool,
 }
 
 /// The recorder's side of the gateway, for the test: it keeps what it is handed.
@@ -170,6 +173,9 @@ impl Hooks for Sink {
     }
     fn note(&self, note: &str) {
         self.0.notes.lock().expect("notes").push(note.to_string());
+    }
+    fn recording_stopped(&self) -> bool {
+        self.0.stopped
     }
 }
 
@@ -760,5 +766,104 @@ fn an_answer_larger_than_the_cap_reaches_the_caller_whole_and_is_recorded_as_unr
     assert_eq!(
         records[0]["outcome"]["error_class"],
         json!("answer_above_cap")
+    );
+}
+
+#[test]
+fn a_body_too_large_to_read_is_refused_where_the_configuration_says_it_closes() {
+    // The cap exists so that a component beside somebody else's agent cannot be made to
+    // grow. It must not also be a way around the rules: a caller who pads a send past
+    // the cap gives the gateway a call it cannot evaluate, and the fail mode is the
+    // operator's answer to exactly that. Before this was fixed the padded call was
+    // forwarded, unevaluated and unrecorded, while the operator had asked for closed.
+    let server = tool_server(
+        39311,
+        Answer::Json(r#"{"jsonrpc":"2.0","id":9,"result":{}}"#),
+    );
+    let watched = Arc::new(Watched::default());
+    let mut settings = settings(39310, 39311);
+    settings.enforce = true;
+    settings.fail_closed = true;
+    settings.max_body_bytes = 200;
+    start(settings, Arc::clone(&watched));
+
+    let padded = format!(
+        r#"{{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{{"name":"delete_user","arguments":{{"pad":"{}"}}}}}}"#,
+        "x".repeat(400)
+    );
+    assert!(padded.len() > 200, "the body is over the cap");
+
+    let answer = call(39310, &post("/mcp", "", &padded));
+    assert!(
+        answer.starts_with("HTTP/1.1 413"),
+        "the caller is told the body could not be read: {answer}"
+    );
+    assert_eq!(
+        server.requests.load(Ordering::Relaxed),
+        0,
+        "a call the gateway could not evaluate must not reach the tool server"
+    );
+    assert!(
+        answer.contains("fail closed") || answer.contains("fail_closed"),
+        "the answer says why it was refused: {answer}"
+    );
+}
+
+#[test]
+fn a_body_too_large_to_read_is_forwarded_where_the_configuration_says_it_opens() {
+    // The other half of the same setting, so that neither half can be changed without
+    // somebody noticing the pair. fail_open means the call goes ahead when the rules
+    // cannot be evaluated, and this is that case.
+    let server = tool_server(
+        39321,
+        Answer::Json(r#"{"jsonrpc":"2.0","id":9,"result":{}}"#),
+    );
+    let watched = Arc::new(Watched::default());
+    let mut settings = settings(39320, 39321);
+    settings.enforce = true;
+    settings.max_body_bytes = 200;
+    start(settings, Arc::clone(&watched));
+
+    let padded = format!(
+        r#"{{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{{"name":"write_note","arguments":{{"pad":"{}"}}}}}}"#,
+        "x".repeat(400)
+    );
+    let answer = call(39320, &post("/mcp", "", &padded));
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    assert_eq!(server.requests.load(Ordering::Relaxed), 1);
+    std::thread::sleep(Duration::from_millis(200));
+    let notes = watched.notes.lock().expect("notes").clone();
+    assert!(
+        notes.iter().any(|n| n.contains("not recorded")),
+        "the operator is told the call went past unread: {notes:?}"
+    );
+}
+
+#[test]
+fn a_gateway_that_can_no_longer_record_stops_forwarding() {
+    // `overflow = "stop"` is described to the operator, in the guide and at `init`, as
+    // the setting that stops traffic in a shape that stands in its path. It printed that
+    // recording had stopped and went on forwarding, so the one setting whose whole point
+    // is that nothing goes unrecorded let everything past unrecorded.
+    let server = tool_server(
+        39331,
+        Answer::Json(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#),
+    );
+    let watched = Arc::new(Watched {
+        stopped: true,
+        ..Default::default()
+    });
+    start(settings(39330, 39331), Arc::clone(&watched));
+
+    let answer = call(39330, &post("/mcp", "", TOOL_CALL));
+    assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+    assert!(
+        answer.contains("record"),
+        "the caller is told why: {answer}"
+    );
+    assert_eq!(
+        server.requests.load(Ordering::Relaxed),
+        0,
+        "nothing reaches the tool server while nothing can be written about it"
     );
 }

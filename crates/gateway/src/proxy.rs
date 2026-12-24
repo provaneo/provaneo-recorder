@@ -171,6 +171,34 @@ async fn handle(
 
 async fn proxy(state: Arc<State>, request: Request<Incoming>) -> Result<Response<Body>, String> {
     let (parts, body) = request.into_parts();
+    // `overflow = "stop"` means recording has to continue or nothing does. Checked before
+    // the body is read, so a refusal costs nothing and nothing reaches the upstream.
+    if state.hooks.recording_stopped() {
+        state
+            .counters
+            .refused_not_recording
+            .fetch_add(1, Ordering::Relaxed);
+        drop(body);
+        return Ok(refusal(
+            StatusCode::SERVICE_UNAVAILABLE,
+            if mcp::speaks_mcp(
+                [
+                    header(&parts.headers, mcp::METHOD_HEADER),
+                    header(&parts.headers, mcp::PROTOCOL_HEADER),
+                ],
+                None,
+            ) {
+                "jsonrpc"
+            } else {
+                "http"
+            },
+            None,
+            "refused_not_recording",
+            "this gateway can no longer record, and its spool overflow policy is `stop`, so \
+             it is not forwarding calls either.",
+            None,
+        ));
+    }
     let path_and_query = parts
         .uri
         .path_and_query()
@@ -225,9 +253,42 @@ async fn proxy(state: Arc<State>, request: Request<Incoming>) -> Result<Response
         Plan::Pass(reason) => {
             if above_cap {
                 state.counters.above_cap.fetch_add(1, Ordering::Relaxed);
+                // The cap is there so that this process cannot be made to grow by
+                // somebody else's traffic. It must not also be a way round the rules: a
+                // body the gateway cannot read is a call it cannot evaluate, which is
+                // the case the fail mode exists to answer. Closed means refuse it.
+                if state.settings.fail_closed {
+                    state.counters.refused.fetch_add(1, Ordering::Relaxed);
+                    state.hooks.note(
+                        "a POST arrived with a body larger than the cap, so the gateway could \
+                         not evaluate it. The configuration says fail closed, so it was \
+                         refused and not forwarded.",
+                    );
+                    return Ok(refusal(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        if mcp::speaks_mcp(
+                            [
+                                header(&parts.headers, mcp::METHOD_HEADER),
+                                header(&parts.headers, mcp::PROTOCOL_HEADER),
+                            ],
+                            None,
+                        ) {
+                            "jsonrpc"
+                        } else {
+                            "http"
+                        },
+                        None,
+                        "refused_body_above_cap",
+                        "the body is larger than this gateway reads, so your rules could not \
+                         be evaluated for it and the gateway is configured to fail closed. It \
+                         was not forwarded.",
+                        None,
+                    ));
+                }
                 state.hooks.note(&format!(
                     "a POST arrived with a body larger than the cap, so the gateway read it \
-                     as {reason}. It was forwarded in full and not recorded."
+                     as {reason}. It was forwarded in full, your rules were not evaluated \
+                     for it, and it was not recorded."
                 ));
             }
             state

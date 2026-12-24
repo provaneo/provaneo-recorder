@@ -202,9 +202,13 @@ call went and then forgotten.
 - **Rewrite anything.** Not the card, not the message, not the headers that belong to the
   call. The only headers removed are the ones that belong to one hop by RFC 9110.
 - **Read a body larger than `--max-body-bytes`** (16 MB by default), in either direction.
-  Such a call is forwarded in full and counted as one the recorder could not read, because
-  a component beside somebody else's agent must not grow to fit whatever arrives. A
-  request above the cap leaves no receipt. An answer above the cap, which is what a tool
+  A component beside somebody else's agent must not grow to fit whatever arrives, so a
+  body above the cap is not buffered and therefore not understood. A request above the cap
+  leaves no receipt, and your rules cannot be evaluated for it either, so the fail mode
+  decides what happens to it: with `fail_closed` it is refused with 413 and never reaches
+  the agent, and with `fail_open` it is forwarded in full, counted, and reported to the
+  operator as a call that went past unread. Without that, padding a request past the cap
+  would be a way round the rules. An answer above the cap, which is what a tool
   that returns a file looks like, leaves a receipt whose outcome is `unknown` with
   `error_class = "answer_above_cap"`: the call was made and how it ended was not read.
 
