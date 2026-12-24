@@ -19,9 +19,9 @@ cd provaneo-recorder-v0.1.4-linux-x86_64
 On Windows, unzip and run `provaneo-recorder.exe` from a terminal. It is not code signed,
 so double-clicking it shows an unknown publisher warning; running it from a terminal does
 not. On a Windows machine with an ARM processor, such as a Snapdragon laptop, take
-`windows-arm64` rather than `windows-x86_64`. That archive was downloaded from this page,
-checksum-verified and run natively on Windows on ARM, through setup, recording and
-checking. No app was involved in that run.
+`windows-arm64` rather than `windows-x86_64`. That archive was downloaded from the
+releases page, checksum-verified and run natively on Windows on ARM, through setup,
+recording and checking. No app was involved in that run.
 
 On a Mac, take `macos-x86_64` for an Intel Mac and `macos-arm64` for an Apple chip. Neither
 is notarised, so the first run needs one step: `xattr -d com.apple.quarantine
