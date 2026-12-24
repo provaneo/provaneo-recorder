@@ -93,7 +93,8 @@ starting: `.vscode/mcp.json` with the `servers` key and full paths, the handshak
 completed, the entry showed as running, and the receipt written at startup passes
 `verify`. A tool call from VS Code's own chat has not been tried, so this page does not
 claim it works end to end there. Claude Desktop and Cursor have not been tried at all, and
-their paths here are what each app's own documentation gives. The change is the same in all four. If one of them does something different,
+their paths here are what each app's own documentation gives. The change is the same in
+all four. If one of them does something different,
 [tell us](https://github.com/provaneo/provaneo-recorder/issues) and this page gets fixed.
 
 ## Any other app
