@@ -87,6 +87,19 @@ an adapter observes while nothing else changes, and somebody comparing two recei
 to know which of the two read the call. Nothing else about a receipt moves, and the
 published reader covers the new member with the signature like any other.
 
+**The token that ships receipts can now expire.** Until now one bearer token travelled with
+every batch for as long as the process ran, so a copy of it read off a terminal, kept in a
+proxy's log or left in a crash report went on working. Set `ship.token_endpoint` and the
+recorder exchanges that token for one scoped to the tenant and to submitting receipts, good
+for an hour and renewed five minutes before it runs out. Any ledger that offers such an
+exchange can be used: a request carrying the long-lived token and the tenant, answered with
+a token and the seconds it is good for, is the whole of it. The setting is off unless you
+set it, so nothing about an existing installation changes. Two things it deliberately does
+not do: it does not protect the long-lived token, which still sits in the file and is what
+asks for each short-lived one, and it never falls back to sending the long-lived token when
+a renewal fails. A failed renewal is waited out like an unreachable ledger and your receipts
+stay where they are.
+
 The tenant's private key is now written readable by its owner alone, and the recorder says
 so when a file holding a secret can be read by other accounts on the machine.
 
