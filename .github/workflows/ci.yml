@@ -31,6 +31,16 @@ jobs:
           ref: v0.1.10
           path: provaneo-receipt
 
+      # Warns and never fails. A stale pin breaks nothing until the format moves, which
+      # is why it went unnoticed from v0.1.5 to v0.1.8: every check passed while
+      # exercising a reader nobody is told to download. This makes that visible on
+      # every run instead of on the day it finally bites.
+      - name: Is the reader pin current
+        working-directory: provaneo-recorder
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/reader-pin-check.sh
+
       - name: Format
         working-directory: provaneo-recorder
         run: cargo fmt --check
