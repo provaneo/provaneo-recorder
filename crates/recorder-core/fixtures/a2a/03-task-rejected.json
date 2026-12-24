@@ -17,6 +17,7 @@
   },
   "expected": {
     "action": {
+      "adapter": "a2a/1",
       "method": "SendMessage",
       "params_hash": "sha256:af2a914a87780e9c36edfefcaade88cd10afa6fcc0c0ab6426cc9060cbc760dc",
       "part_kinds": [

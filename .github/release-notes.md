@@ -81,6 +81,12 @@ And `provaneo-recorder policy --bundle rules/ --sign-with <key>` signs a bundle;
 Enforced mode will not start without one, because rules nobody signed are rules anyone who
 can write to the directory can change.
 
+**A receipt now says which adapter read the call**, as `action.adapter`, `mcp/1` or
+`a2a/1`. It is versioned apart from the binary, because a protocol revision can change what
+an adapter observes while nothing else changes, and somebody comparing two receipts needs
+to know which of the two read the call. Nothing else about a receipt moves, and the
+published reader covers the new member with the signature like any other.
+
 The tenant's private key is now written readable by its owner alone, and the recorder says
 so when a file holding a secret can be read by other accounts on the machine.
 

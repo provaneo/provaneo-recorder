@@ -25,6 +25,7 @@ what each tool looked like when it was offered, and none of them is an action.
 | `action.tool` | `params.name`. |
 | `action.tool_digest` | The digest of the tool definition as `tools/list` presented it. Absent when the tool was never listed, because an invented digest is worse than none. |
 | `action.params_schema_hash` | The digest of that definition's `inputSchema`. |
+| `action.adapter` | `mcp/1`: which adapter read this call, versioned apart from the binary. It changes when what is recorded about a call changes, not when the recorder is released. |
 | `action.params_hash` | The digest of the canonical form of `params.arguments`, computed in this process. An absent `arguments` member is hashed as an empty object. |
 | `action.argument_names` | The argument names, sorted. Names, never values. |
 | `action.selectors` | Absent. Selectors are facets the customer declares, and a recorder that fills them in by default has started deciding what matters about somebody else's traffic. |

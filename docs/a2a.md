@@ -34,6 +34,7 @@ bury the record it is meant to produce.
 | `action.method` | The JSON-RPC method, verbatim, in whichever spelling arrived. |
 | `action.tool` | The skill the caller named in `metadata.skillId`. Where none was named, the method, because A2A delegates work rather than calling a named function. |
 | `action.tool_digest` | The digest of the called agent's card, where the deployment resolved one. A card that changes its skills under the same name is visible here and nowhere else. |
+| `action.adapter` | `a2a/1`: which adapter read this handover, versioned apart from the binary. It changes when what is recorded about a handover changes, not when the recorder is released. |
 | `action.params_hash` | The digest of the message parts, computed in this process. The instruction that was handed over is never carried. |
 | `action.part_kinds` | Which kinds of part were sent. 0.3 carried an explicit `kind` of `text`, `file` or `data`; 1.0 made the part a oneof, so the member itself names it: `text`, `raw` (file bytes), `url` (a file by reference) or `data` (structured). The shape of what was handed over, never the thing itself. |
 | `action.resource` | The configured estate, plus the called agent's name and version. |

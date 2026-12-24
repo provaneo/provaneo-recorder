@@ -19,6 +19,7 @@
   },
   "expected": {
     "action": {
+      "adapter": "mcp/1",
       "argument_names": [
         "amount"
       ],

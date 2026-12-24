@@ -10,6 +10,7 @@
   },
   "expected": {
     "action": {
+      "adapter": "a2a/1",
       "method": "SendStreamingMessage",
       "params_hash": "sha256:9d5ea3d79935fe907115e43485983f725087b4a2fb93a12de10c92631bd81889",
       "part_kinds": [

@@ -13,6 +13,12 @@
 use crate::record::{hash_of, Observed};
 use serde_json::{json, Map, Value};
 
+/// What read this call, versioned apart from the binary. A protocol revision can change
+/// what this adapter observes without anything else in the recorder changing, and a reader
+/// comparing two receipts needs to know which of the two read the call. Bump it when what
+/// is recorded about a A2A call changes, not when the recorder is released.
+const ADAPTER: &str = "a2a/1";
+
 pub const PROTOCOL: &str = "a2a";
 
 /// What the connection knows and a single message pair does not.
@@ -140,6 +146,7 @@ fn action(context: &Context, method: &str, message: &Value, params: &Value) -> V
     let parts = message.get("parts").cloned().unwrap_or(json!([]));
 
     let mut action = Map::new();
+    action.insert("adapter".into(), json!(ADAPTER));
     action.insert("protocol".into(), json!(protocol));
     action.insert("transport".into(), json!(context.transport));
     // A2A delegates work rather than calling a named function, so the tool is the skill
