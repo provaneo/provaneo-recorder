@@ -7,11 +7,17 @@ the binary, which is expensive, and each would be easy to reintroduce by copying
 paragraph or by reverting a file. A correction nobody can lose is worth more than the
 correction itself, so this runs in CI and again before a release is packaged.
 
-Each entry names the files it was corrected in, and those are checked first. The whole
-tree is then checked as well, because these sentences migrate: the same wrong clause has
+It reads every file of ours, because these sentences migrate: the same wrong clause has
 appeared in a guide, in a doc comment and in a --help string, and a check that watched one
-file would have passed while the sentence came back in the next one along. Two files are
-allowed to quote them: this one, and the release notes, which describe the corrections.
+file would have passed while the sentence came back in the next one along. Only this file
+is allowed to quote them, because it ships to nobody. THE RELEASE NOTES ARE NOT EXEMPT:
+they become the release page, which is the most-read surface we have and the only one that
+cannot be fixed by shipping a new archive. A release note may describe a correction, but
+it has to do so in its own words rather than by repeating the sentence.
+
+Comparison ignores line breaks and the `///` of a doc comment, so re-wrapping a paragraph
+cannot hide a sentence from it. That matters because re-wrapping is what ordinary editing
+does to these files.
 
 Add a line here whenever a published sentence is corrected. Take one away only when the
 behaviour changes back, which is a decision somebody should have to argue for.
@@ -75,24 +81,42 @@ RETIRED = [
 ]
 
 
-# The two files that may quote a retired sentence, because their job is to name it.
-MAY_QUOTE = {".github/wording-check.py", ".github/release-notes.md"}
+# The one file allowed to quote a retired sentence, because listing them is its job and
+# it ships to nobody.
+MAY_QUOTE = {".github/wording-check.py"}
 
-# Where a sentence of ours can live. Anything else in the tree is not ours to read.
-SUFFIXES = {".md", ".rs", ".toml", ".py", ".yml", ".txt"}
-SKIP = {"target", ".git", "node_modules"}
+# Directories that hold nothing of ours.
+SKIP = {"target", ".git", "node_modules", "fuzz"}
+
+
+def plainly(text: str) -> str:
+    """The text as a reader meets it: no line breaks, no doc-comment markers.
+
+    An exact match over raw bytes is defeated by a line break in the middle of the
+    sentence, which is what re-wrapping a paragraph does, and re-wrapping is ordinary
+    editing. So both sides are reduced to their words before they are compared.
+    """
+    return " ".join(text.replace("///", " ").replace("#!", " ").split())
 
 
 def ours(root: pathlib.Path):
+    """Every text file in the tree. The suffix list this used to carry left out the
+    examples, which are packaged into every archive, so a wrong sentence in a shipped
+    example was invisible to a check whose whole point is that files ship inside archives.
+    """
     for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix not in SUFFIXES:
+        if not path.is_file():
+            continue
+        parts = path.relative_to(root).parts
+        if any(part in SKIP for part in parts):
             continue
         relative = path.relative_to(root).as_posix()
-        if any(part in SKIP for part in path.relative_to(root).parts):
-            continue
         if relative in MAY_QUOTE:
             continue
-        yield relative, path
+        try:
+            yield relative, path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
 
 
 def main() -> None:
@@ -104,8 +128,9 @@ def main() -> None:
         for name in files:
             if not (root / name).exists():
                 sys.exit(f"{name} is not there, so this check cannot answer for it")
-    read = {relative: path.read_text(encoding="utf-8", errors="ignore") for relative, path in ours(root)}
+    read = {relative: plainly(text) for relative, text in ours(root)}
     for words, _files, why in RETIRED:
+        words = plainly(words)
         for relative, text in read.items():
             if words in text:
                 found.append(f"{relative} says {words.splitlines()[0]!r} again: {why}")

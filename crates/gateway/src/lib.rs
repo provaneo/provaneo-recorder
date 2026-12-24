@@ -82,8 +82,9 @@ pub struct Settings {
     pub enforce: bool,
     /// Whether a call proceeds when the rules cannot be evaluated at all.
     pub fail_closed: bool,
-    /// How much of a body is read in order to record it. A body above this is forwarded
-    /// in full and recorded as one the gateway could not read.
+    /// How much of a body is read in order to record it. Rules cannot be evaluated for a
+    /// body above this, so the fail mode decides whether the call is refused or
+    /// forwarded, and either way it is recorded as one the gateway could not read.
     pub max_body_bytes: usize,
     pub upstream_timeout_ms: u64,
     /// How often the called agent's card is fetched again. 0 fetches it once.
