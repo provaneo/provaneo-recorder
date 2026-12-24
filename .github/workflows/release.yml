@@ -64,8 +64,14 @@ jobs:
           path: provaneo-recorder
       - uses: actions/checkout@v5
         with:
+          # This repository depends on the reader by path, so the checked-in Cargo.lock
+          # records the reader's version. The pin below must therefore move with every
+          # reader release, or `--locked` refuses the build. It stood at v0.1.5 while the
+          # reader ran to 0.1.8, which meant these checks were exercising a reader nobody
+          # is told to download, and the step that runs the published reader against a
+          # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.5
+          ref: v0.1.8
           path: provaneo-receipt
 
       # The first step after checkout, deliberately. A tag that disagrees with the crate
@@ -220,8 +226,14 @@ jobs:
           path: provaneo-recorder
       - uses: actions/checkout@v5
         with:
+          # This repository depends on the reader by path, so the checked-in Cargo.lock
+          # records the reader's version. The pin below must therefore move with every
+          # reader release, or `--locked` refuses the build. It stood at v0.1.5 while the
+          # reader ran to 0.1.8, which meant these checks were exercising a reader nobody
+          # is told to download, and the step that runs the published reader against a
+          # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.5
+          ref: v0.1.8
           path: provaneo-receipt
 
       - uses: docker/login-action@v3
