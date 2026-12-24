@@ -112,8 +112,36 @@ jobs:
         if: contains(matrix.target, 'linux-musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
+      # Three things here, and the release died for want of all three. The step runs
+      # INSIDE the clone, because rust-toolchain.toml is what names the toolchain and
+      # rustup only reads it from the directory it is standing in; at the workspace root
+      # it installed the pinned toolchain as a side effect of this command and added the
+      # target to the one that was already there. It names the toolchain explicitly, so
+      # the standard library for a cross target lands on the toolchain the build will
+      # actually use. And it then asserts that the target IS installed, because
+      # `rustup target add` reported success while leaving the leg without a core
+      # library, and the build failed five steps later with `can't find crate for core`.
+      # A leg whose target is its own host survived all of this, which is why both
+      # Windows legs passed and both musl legs did not.
       - name: Add the target
-        run: rustup target add ${{ matrix.target }}
+        shell: bash
+        working-directory: provaneo-recorder
+        run: |
+          set -euo pipefail
+          # awk, not sed: see the version check above for what BSD sed does to a release.
+          toolchain=$(awk -F'"' '/^channel[[:space:]]*=/ { print $2; exit }' rust-toolchain.toml)
+          if [ -z "$toolchain" ]; then
+            echo "rust-toolchain.toml names no channel." >&2
+            exit 1
+          fi
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          rustup target add --toolchain "$toolchain" ${{ matrix.target }}
+          if ! rustup target list --toolchain "$toolchain" --installed \
+               | grep -qx "${{ matrix.target }}"; then
+            echo "${{ matrix.target }} is not installed on $toolchain." >&2
+            exit 1
+          fi
+          echo "${{ matrix.target }} is installed on $toolchain."
 
       - name: Build
         working-directory: provaneo-recorder
