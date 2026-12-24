@@ -33,8 +33,10 @@ same download works on an old distribution and a new one. It costs nothing measu
 a thousand calls a minute and holds about 2.5 MB less memory.
 
 **The downloads are tested on the systems people run them on.** After every release, the
-published archives are run on those eight systems, taken as the distribution publishes
-them, with the network off, and in front of four real tool servers at pinned versions.
+published x86-64 archive is run on those eight systems, taken as the distribution publishes
+them, with the network off, and in front of four real tool servers at pinned versions. The
+arm64 archive is built the same way and the build refuses it if it is not static, but it is
+not yet run on the eight.
 Nothing in that test builds from source: a release that cannot start is still a release,
 and the only way to see it is to download it. The checksums were always right. They say
 nothing about whether the program runs.

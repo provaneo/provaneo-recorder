@@ -17,9 +17,11 @@ cd provaneo-recorder-v0.1.6-linux-x86_64
 ```
 
 The Linux archives carry their own C library, so they start on an old distribution as
-readily as a new one. They are run on eight server systems after every release, as they
-are downloaded rather than as they are built: Ubuntu 24.04 and 22.04, Debian 13 and 12,
-Rocky 9, AlmaLinux 9, Amazon Linux 2023 and Alpine. Up to and including v0.1.5 they did
+readily as a new one. The x86-64 one is run on eight server systems after every release,
+as it is downloaded rather than as it is built: Ubuntu 24.04 and 22.04, Debian 13 and 12,
+Rocky 9, AlmaLinux 9, Amazon Linux 2023 and Alpine. The arm64 one is built the same way
+and the build refuses it if it asks for a loader or a shared library, but it is not yet
+run on those eight. Up to and including v0.1.5 they did
 not, and would not start on six of those eight. On Alpine the old archive failed with
 `provaneo-recorder: not found`, which reads like a missing file and is really a missing C
 library; if you see that from an older archive, take this one.
