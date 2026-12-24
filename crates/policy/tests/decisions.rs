@@ -55,6 +55,44 @@ const PAYMENT_UNDER_A_HUMAN: &str = r#"{
   "response": { "result": { "task": { "status": { "state": "TASK_STATE_COMPLETED" } } } }
 }"#;
 
+/// A tool nobody had thought of, in the production estate, called by something that is
+/// not a person. The example's own estate rule names no tool and decides it anyway.
+const A_NEW_TOOL_IN_PRODUCTION: &str = r#"{
+  "protocol": "mcp",
+  "context": { "estate": "production", "client": { "name": "example-agent" },
+               "server": { "name": "payments-api", "version": "2.0" },
+               "principal": { "type": "system" } },
+  "request": { "method": "tools/call", "params": { "name": "ledger.entries.append",
+               "arguments": { "amount": 1 } } },
+  "response": { "result": { "content": [] } }
+}"#;
+
+#[test]
+fn the_example_decides_by_the_estate_a_call_landed_in() {
+    // The requirement names five kinds of thing a rule can see, and for a while the
+    // example modelled three of them. These two rules are the other two: one about the
+    // estate, one about the server, and neither names a tool, so both go on deciding for
+    // tools that did not exist when they were written.
+    let decision = decide(A_NEW_TOOL_IN_PRODUCTION, "production");
+    assert_eq!(decision.decision, "deny");
+    assert!(
+        decision
+            .matched
+            .iter()
+            .any(|rule| rule == "estates.production.read-only-for-agents"),
+        "the estate rule decided it: {:?}",
+        decision.matched
+    );
+    assert!(
+        decision
+            .matched
+            .iter()
+            .any(|rule| rule == "estates.the-payments-server-needs-a-named-human"),
+        "and so did the rule about the server it landed on: {:?}",
+        decision.matched
+    );
+}
+
 #[test]
 fn a_rule_that_permits_gives_allow_and_names_itself() {
     let decision = decide(WRITE_BY_THE_NAMED_AGENT, "example-files");
@@ -230,6 +268,7 @@ fn copy_bundle(into: &std::path::Path) {
         "schema.cedarschema",
         "policies/00-tools.cedar",
         "policies/10-payments.cedar",
+        "policies/20-estates.cedar",
     ] {
         std::fs::copy(from.join(name), into.join(name)).expect("copy");
     }

@@ -6,6 +6,7 @@
   "entity_schema": "schema.cedarschema",
   "policies": [
     "policies/00-tools.cedar",
-    "policies/10-payments.cedar"
+    "policies/10-payments.cedar",
+    "policies/20-estates.cedar"
   ]
 }

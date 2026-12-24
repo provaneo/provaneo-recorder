@@ -117,6 +117,12 @@ pub trait Hooks: Send + Sync + 'static {
     fn recording_stopped(&self) -> bool {
         false
     }
+    /// The rules this deployment would have put an action to: id, digest and version.
+    /// Used where a receipt has to be written for a call the rules could not be
+    /// evaluated for, so that it still says WHICH rules did not get to see it.
+    fn bundle(&self) -> Option<(String, String, String)> {
+        None
+    }
 }
 
 #[derive(Debug, Default)]

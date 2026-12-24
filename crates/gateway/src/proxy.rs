@@ -259,6 +259,21 @@ async fn proxy(state: Arc<State>, request: Request<Incoming>) -> Result<Response
                 // the case the fail mode exists to answer. Closed means refuse it.
                 if state.settings.fail_closed {
                     state.counters.refused.fetch_add(1, Ordering::Relaxed);
+                    // A refusal with no receipt is a refusal the customer cannot show
+                    // afterwards, which is the opposite of what this product is for.
+                    let wire = if mcp::speaks_mcp(
+                        [
+                            header(&parts.headers, mcp::METHOD_HEADER),
+                            header(&parts.headers, mcp::PROTOCOL_HEADER),
+                        ],
+                        None,
+                    ) {
+                        "jsonrpc"
+                    } else {
+                        "http"
+                    };
+                    state.hooks.record(unread(&state, &parts, wire, true));
+                    state.counters.observed.fetch_add(1, Ordering::Relaxed);
                     state.hooks.note(
                         "a POST arrived with a body larger than the cap, so the gateway could \
                          not evaluate it. The configuration says fail closed, so it was \
@@ -285,10 +300,27 @@ async fn proxy(state: Arc<State>, request: Request<Incoming>) -> Result<Response
                         None,
                     ));
                 }
+                // The call goes ahead, so the record matters more here than in the
+                // refusal: an action nobody can account for afterwards is the one thing
+                // a recorder must not allow, and the fail mode letting it past is not a
+                // reason to let it past unrecorded as well.
+                let wire = if mcp::speaks_mcp(
+                    [
+                        header(&parts.headers, mcp::METHOD_HEADER),
+                        header(&parts.headers, mcp::PROTOCOL_HEADER),
+                    ],
+                    None,
+                ) {
+                    "jsonrpc"
+                } else {
+                    "http"
+                };
+                state.hooks.record(unread(&state, &parts, wire, false));
+                state.counters.observed.fetch_add(1, Ordering::Relaxed);
                 state.hooks.note(&format!(
                     "a POST arrived with a body larger than the cap, so the gateway read it \
-                     as {reason}. It was forwarded in full, your rules were not evaluated \
-                     for it, and it was not recorded."
+                     as {reason}. It was forwarded in full and your rules were not evaluated \
+                     for it, and a receipt says exactly that."
                 ));
             }
             state
@@ -371,6 +403,97 @@ impl Lens {
             Lens::A2a { transport } => transport,
             Lens::Mcp => "jsonrpc",
         }
+    }
+}
+
+/// What is recorded about a call whose body the gateway never read.
+///
+/// A body over the cap is not buffered, so nothing in it is known: not the tool, not the
+/// argument names, not a fingerprint of the arguments. The receipt therefore says only
+/// what was actually observed, which is that a send arrived, that it was too large to
+/// read, that no rule was evaluated for it, and whether it was refused or forwarded. The
+/// tool is `unknown` because that is the truth; guessing it from the header the body is
+/// supposed to mirror is exactly the mistake this gateway refuses to make elsewhere.
+///
+/// Without this, the one call nobody can account for afterwards is the one a caller
+/// padded on purpose.
+fn unread(
+    state: &Arc<State>,
+    parts: &hyper::http::request::Parts,
+    wire: &str,
+    refused: bool,
+) -> Observation {
+    let mut resource = serde_json::Map::new();
+    resource.insert("estate".into(), json!(state.settings.estate));
+    resource.insert("server".into(), json!(state.address));
+
+    let mut action = serde_json::Map::new();
+    action.insert("transport".into(), json!("http"));
+    action.insert("tool".into(), json!("unknown"));
+    action.insert("resource".into(), Value::Object(resource));
+    // Extension members, preserved and signed like any other. They say why the rest of
+    // an ordinary action is missing, so a reader is never left to guess at a gap.
+    action.insert("body_read".into(), json!(false));
+    action.insert("wire".into(), json!(wire));
+
+    let agent = match caller(&state.settings, &parts.headers) {
+        Some(caller) => {
+            let name = caller
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("unidentified");
+            json!({ "id": format!("mcp-client:{name}"), "name": name, "runtime": "mcp/http" })
+        }
+        None => json!({ "id": "mcp-client:unidentified", "runtime": "mcp/http" }),
+    };
+
+    let observed = Observed {
+        action: Value::Object(action),
+        principal: principal(&state.settings, &parts.headers),
+        agent,
+        invocation: json!({
+            "chain": [{ "hop": 0, "actor": "mcp-client:unidentified" }],
+            "trigger": "tool_call",
+            "session_id": header(&parts.headers, mcp::SESSION_HEADER)
+                .unwrap_or(&state.settings.run_id)
+                .to_string(),
+        }),
+        outcome: json!({
+            "status": "failed",
+            "error_class": "policy",
+            "code": if refused { "refused_body_above_cap" } else { "forwarded_body_above_cap" },
+            "latency_ms": 0,
+        }),
+    };
+
+    let (bundle_id, bundle_digest, bundle_version) = state
+        .hooks
+        .bundle()
+        .unwrap_or_else(|| (String::new(), String::new(), String::new()));
+    let decision = Decision {
+        decision: "not_evaluated".into(),
+        reason: Some(
+            if refused {
+                "the body was larger than this gateway reads, so no rule saw it, and the \
+                 configuration says fail closed"
+            } else {
+                "the body was larger than this gateway reads, so no rule saw it, and the \
+                 configuration says fail open"
+            }
+            .into(),
+        ),
+        bundle_id,
+        bundle_digest,
+        bundle_version,
+        matched: Vec::new(),
+        engine: "none".into(),
+        evaluated_in_us: 0,
+        obligations: Vec::new(),
+    };
+
+    Observation {
+        observed,
+        decision: Some(decision),
     }
 }
 

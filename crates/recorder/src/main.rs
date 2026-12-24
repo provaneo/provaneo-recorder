@@ -2137,6 +2137,18 @@ impl recorder_gateway::Hooks for GatewayHooks {
         self.stopped.load(Ordering::Relaxed)
     }
 
+    /// Which rules would have decided. A receipt for a call the rules never saw still
+    /// names them, so a reader can tell "no rules were configured" from "these rules
+    /// were loaded and this call never reached them".
+    fn bundle(&self) -> Option<(String, String, String)> {
+        let bundle = self.engine.as_ref()?.bundle();
+        Some((
+            bundle.id.clone(),
+            bundle.digest.clone(),
+            bundle.version.clone(),
+        ))
+    }
+
     fn record(&self, observation: Observation) {
         if self.stopped.load(Ordering::Relaxed) {
             return;

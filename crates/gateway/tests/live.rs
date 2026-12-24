@@ -197,6 +197,25 @@ impl Watched {
             .collect()
     }
 
+    /// The policy side of each observation, which is where a call the rules never saw
+    /// has to say so.
+    fn decisions(&self) -> Vec<Value> {
+        self.observations
+            .lock()
+            .expect("observations")
+            .iter()
+            .map(|o| match &o.decision {
+                Some(d) => json!({
+                    "decision": d.decision,
+                    "reason": d.reason,
+                    "bundle_id": d.bundle_id,
+                    "engine": d.engine,
+                }),
+                None => Value::Null,
+            })
+            .collect()
+    }
+
     fn wait_for(&self, n: usize) -> Vec<Value> {
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
@@ -807,6 +826,33 @@ fn a_body_too_large_to_read_is_refused_where_the_configuration_says_it_closes() 
         answer.contains("fail closed") || answer.contains("fail_closed"),
         "the answer says why it was refused: {answer}"
     );
+
+    // A refusal nobody can show afterwards is not evidence of anything. The receipt says
+    // what was seen and nothing more.
+    let records = watched.wait_for(1);
+    assert_eq!(records.len(), 1, "the refusal is recorded: {records:?}");
+    let action = &records[0]["action"];
+    assert_eq!(action["tool"], "unknown", "the tool was never read");
+    assert_eq!(action["body_read"], false);
+    assert!(
+        action.get("params_hash").is_none() && action.get("argument_names").is_none(),
+        "nothing about the arguments may be invented: {action}"
+    );
+    assert_eq!(records[0]["outcome"]["code"], "refused_body_above_cap");
+    let decision = &watched.decisions()[0];
+    assert_eq!(decision["decision"], "not_evaluated");
+    assert!(
+        decision["reason"]
+            .as_str()
+            .expect("a reason")
+            .contains("larger than this gateway reads"),
+        "the reason names the cause: {decision}"
+    );
+    let whole = serde_json::to_string(&records).expect("json");
+    assert!(
+        !whole.contains(&"x".repeat(40)),
+        "no part of an unread body may reach the record"
+    );
 }
 
 #[test]
@@ -831,11 +877,30 @@ fn a_body_too_large_to_read_is_forwarded_where_the_configuration_says_it_opens()
     let answer = call(39320, &post("/mcp", "", &padded));
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
     assert_eq!(server.requests.load(Ordering::Relaxed), 1);
-    std::thread::sleep(Duration::from_millis(200));
+    // The call went ahead, which is why the record matters more here than in the
+    // refusal: an action with no receipt is one nobody can account for afterwards.
+    let records = watched.wait_for(1);
+    assert_eq!(
+        records.len(),
+        1,
+        "the forwarded call is recorded: {records:?}"
+    );
+    let action = &records[0]["action"];
+    assert_eq!(action["tool"], "unknown");
+    assert_eq!(action["body_read"], false);
+    assert!(
+        action.get("params_hash").is_none(),
+        "a fingerprint of a body nobody read would be invented: {action}"
+    );
+    assert_eq!(records[0]["outcome"]["code"], "forwarded_body_above_cap");
+    assert_eq!(watched.decisions()[0]["decision"], "not_evaluated");
+
     let notes = watched.notes.lock().expect("notes").clone();
     assert!(
-        notes.iter().any(|n| n.contains("not recorded")),
-        "the operator is told the call went past unread: {notes:?}"
+        notes
+            .iter()
+            .any(|n| n.contains("a receipt says exactly that")),
+        "the operator is told the call went past unread and was recorded: {notes:?}"
     );
 }
 

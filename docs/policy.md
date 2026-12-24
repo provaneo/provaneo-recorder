@@ -83,9 +83,20 @@ when { resource in Estate::"production" && resource.name like "delete*" };
 
 Cedar's own word for the thing an action is aimed at is the resource, and here that is the
 tool. The entity named `Resource` is the server the tool is served by, which is what the
-receipt's resource block names. Where the adapter could not read the server, it is named
-`unknown` rather than left out, so `in` behaves the same way for the same tool on every
-run.
+receipt's resource block names. Its identifier is `<estate>/<server>`, for the same reason
+a tool's is `<estate>/<tool>`: two estates may each hold a server of the same name, and a
+rule about one must not quietly cover the other. So a rule about one server reads
+
+```
+@id("estate.production.payments-api-needs-a-named-human")
+forbid (principal, action == Action::"call", resource in Resource::"production/payments-api")
+unless { principal.type == "human" && principal has idp };
+```
+
+Where the adapter could not read the server, it is named `unknown` rather than left out, so
+`in` behaves the same way for the same tool on every run. `examples/policy-bundle` carries
+one rule of each shape, so every one of the five entities appears in a rule you can run and
+not only in this table.
 
 No parameter value is anywhere in the model, because no parameter value leaves the
 recorder. A rule can match on the names of the arguments or the kinds of part sent, which
