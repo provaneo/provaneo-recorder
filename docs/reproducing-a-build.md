@@ -7,9 +7,9 @@ is building it yourself and getting the same bytes.
 
 **This page is a method and a record of what we measured. It is not a claim.** As of
 v0.1.11 we cannot get two builds of one commit to agree, so nothing here promises that
-following these steps gives you our bytes. When a release exists whose binary somebody
-can rebuild, this page will say so, name the digest, and the workflow will be what says
-it rather than a sentence.
+following these steps gives you our bytes. Any claim on this page would be a workflow that
+compares a rebuild against the published download and fails on a difference, named with
+its digest, rather than a sentence.
 
 ## What we measured, and what is still unexplained
 

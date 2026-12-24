@@ -118,7 +118,7 @@ On privacy: `subject` is recorded verbatim in every receipt, so a username or a 
 is a better thing to put there than an email address, and `init` says so if what you pass
 looks like one. The format has a separate `email_hash` field for exactly this reason, a
 keyed hash rather than an address, because a bare hash of a short address can be guessed
-back. The recorder does not write `email_hash` yet.
+back. The recorder writes no `email_hash`.
 
 ## `[[selector]]`
 

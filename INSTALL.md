@@ -20,7 +20,7 @@ The Linux archives carry their own C library, so they start on an old distributi
 readily as a new one. The x86-64 one is run on eight server systems after every release,
 as it is downloaded rather than as it is built: Ubuntu 24.04 and 22.04, Debian 13 and 12,
 Rocky 9, AlmaLinux 9, Amazon Linux 2023 and Alpine. The arm64 one is built the same way
-and the build refuses it if it asks for a loader or a shared library, but it is not yet
+and the build refuses it if it asks for a loader or a shared library, but it is not
 run on those eight. Up to and including v0.1.5 they did
 not, and would not start on six of those eight. On Alpine the old archive failed with
 `provaneo-recorder: not found`, which reads like a missing file and is really a missing C
@@ -101,11 +101,9 @@ cargo build --release
 
 ## 3. A container image
 
-An image is built for each release at `ghcr.io/provaneo/provaneo-recorder`, but it is not
-usable yet: the package is not readable without a GitHub login, and we have not run it
-ourselves. Use the archive or build from source until this paragraph says otherwise.
-
-When it is published, this is the shape of it:
+An image is built for each release at `ghcr.io/provaneo/provaneo-recorder`. It is not
+something to use: the package is not readable without a GitHub login, and nobody here has
+run it. Use the archive or build from source. The shape of it, for completeness:
 
 ```
 docker run --rm ghcr.io/provaneo/provaneo-recorder:latest --version

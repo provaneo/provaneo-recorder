@@ -165,7 +165,9 @@ A receipt dropped by the spool still spends its sequence number, so the chain ha
 visible gap. An observation dropped at the queue never reached the chain at all, so it
 holds no sequence number and the chain cannot show it. Both are counted and reported when
 the session ends. The second case is one of the reasons the format anchors batches to a
-transparency log: the anchor is what makes a missing tail visible from outside.
+witness: the anchor is what makes a missing tail visible from outside. A witness is not a
+public transparency log, and [anchoring.md](anchoring.md) says exactly what it is and is
+not.
 
 ## Anchoring
 
@@ -176,8 +178,7 @@ witness, and writes its own files beside the spool. It is never between a call a
 answer, and the recording process does not know whether it has run. A tenant who turns
 anchoring on and a tenant who leaves it off are running the same write path.
 
-What the anchoring run itself costs is a different question, and it is not measured here
-yet. It is a batch that hashes receipts already on disk and makes one request, so it is
+What the anchoring run itself costs is a different question, and it is not measured here.
+It is a batch that hashes receipts already on disk and makes one request, so it is
 bounded by the batch size rather than by the traffic, but a figure belongs in this
-document with the same shape of table as the two above it, and there is no such figure
-yet.
+document with the same shape of table as the two above it, and there is no such figure.

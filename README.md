@@ -59,8 +59,9 @@ ever blocked, and no history is overwritten.
 `--for` is who the agent is acting for, in whatever your own systems call them. It is what
 you declare, not an identity the recorder checked, because the protocol carries no human
 identity at all. Leave it out and every receipt honestly says nobody was named. One name
-covers the whole run; [docs/configuration.md](docs/configuration.md) says what naming
-different people per request would take, and why it is not possible yet.
+covers the whole run in the tap shape. A gateway stands in front of many callers, so it
+can take the name from a request header you nominate, recorded as declared and never
+checked: see [docs/gateway.md](docs/gateway.md).
 
 **3. Put the recorder in front of the tools.** Your agent already names a command for its
 tool server. Put the recorder in front of it, with your own command after the `--`:
@@ -225,7 +226,7 @@ version of the same stretch of history. After that, a record you change stops ma
 root somebody else signed before you changed it. It is off until you turn it on, and
 `validate` says, either way, whether anything leaves this machine. Turning it on needs a
 witness you have access to: there is no default address, and the one Provaneo runs is not
-open to outside users yet.
+open to outside users.
 See [docs/anchoring.md](docs/anchoring.md).
 
 The key window `init` writes runs from the start of the month the key was made in to a year

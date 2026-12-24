@@ -186,7 +186,6 @@ enum Command {
         #[arg(long, default_value = "keys/tenant")]
         out: PathBuf,
     },
-    /// Write a trust-root/v1 document for a key made by keygen.
     /// Set a folder up to record: a key, a trust root and a configuration, in one step.
     Init {
         /// Where to write. The folder is created if it is not there.
@@ -237,13 +236,21 @@ enum Command {
         /// A single receipt. Without this, the newest receipt in the spool is read.
         receipt: Option<PathBuf>,
     },
+    /// Write a trust-root/v1 document naming a key made by keygen, so that a reader
+    /// checking your receipts knows which key signed them and when it was valid.
     TrustRoot {
+        /// The public half of the key, as keygen wrote it.
         #[arg(long)]
         public_key: PathBuf,
+        /// The name the key is known by in every receipt it signs, `<tenant>/<epoch>`.
         #[arg(long)]
         key_id: String,
+        /// When this key starts being valid, as a UTC time ending in Z. A receipt signed
+        /// outside its key's window fails the check rather than being trusted.
         #[arg(long)]
         not_before: String,
+        /// When it stops, written the same way. The window is half open: a receipt at
+        /// this exact moment is outside it.
         #[arg(long)]
         not_after: String,
         #[arg(long, default_value = "trust-root.json")]

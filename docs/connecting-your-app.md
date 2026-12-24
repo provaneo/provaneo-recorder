@@ -48,7 +48,7 @@ whatever path the server used. Everything else stays as it is, headers included:
 recorder forwards them untouched, so an API key your app sends still reaches the server.
 [docs/gateway.md](gateway.md) covers what is recorded and what is not.
 
-## Who this does not work for yet
+## Who this does not cover
 
 - **An agent that calls tools in its own code.** If the agent imports a library and calls
   it directly, the call never passes through a tool server, so the recorder never sees it.
