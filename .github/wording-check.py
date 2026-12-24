@@ -25,6 +25,7 @@ behaviour changes back, which is a decision somebody should have to argue for.
 Usage: wording-check.py <the root of the working tree>
 """
 import pathlib
+import re
 import sys
 
 # (the retired words, the files that must not contain them, why they were wrong)
@@ -89,6 +90,37 @@ MAY_QUOTE = {".github/wording-check.py"}
 # Directories that hold nothing of ours.
 SKIP = {"target", ".git", "node_modules", "fuzz"}
 
+# Files this check could not read as text, named in its own output.
+UNREADABLE: list[str] = []
+
+
+# In a document, each of these starts a new block. NOT in a source file, where `#` opens a
+# comment rather than a heading and `*` can open a line of anything: there a blank line is
+# the only boundary, which is what cost us a round when a wrapped `#` comment in a TOML
+# file slipped through a boundary written for Markdown headings.
+BOUNDARY = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#|\||>|$)")
+BLANK = re.compile(r"^\s*$")
+
+
+def spans(text: str, document: bool) -> list[str]:
+    """The text in blocks, because joining lines is right inside a paragraph and wrong
+    across a boundary.
+
+    Reducing a whole file to one run of words let two correct neighbours form a sentence
+    nobody wrote: the end of one list item and the start of the next read as the retired
+    clause, and the check named a sentence the author had never written, which is a hard
+    thing to argue with while trying to ship. A blank line, a list marker, a heading, a
+    table row and a quote each start a fresh block.
+    """
+    boundary = BOUNDARY if document else BLANK
+    blocks: list[list[str]] = [[]]
+    for line in text.split("\n"):
+        if boundary.match(line):
+            blocks.append([line])
+        else:
+            blocks[-1].append(line)
+    return ["\n".join(block) for block in blocks if any(line.strip() for line in block)]
+
 
 def plainly(text: str) -> str:
     """The text as a reader meets it: letters and digits, lower case, one space between.
@@ -122,8 +154,17 @@ def ours(root: pathlib.Path):
             continue
         try:
             yield relative, path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue
+        except UnicodeDecodeError:
+            # A file whose name says it holds words of ours and which cannot be read as
+            # text is a fault, not a picture: one stray byte from another encoding, or an
+            # editor that wrote UTF-16, takes a whole document out of this check.
+            # Not readable as text. A picture belongs here; a guide saved as UTF-16 or
+            # carrying one stray byte from another encoding does not, and the two look
+            # identical from here. So they are counted and named rather than skipped in
+            # silence, which is how a whole document could leave this check without a word.
+            UNREADABLE.append(relative)
+        except OSError:
+            UNREADABLE.append(relative)
 
 
 def main() -> None:
@@ -135,11 +176,14 @@ def main() -> None:
         for name in files:
             if not (root / name).exists():
                 sys.exit(f"{name} is not there, so this check cannot answer for it")
-    read = {relative: plainly(text) for relative, text in ours(root)}
+    read = {
+        relative: [plainly(block) for block in spans(text, relative.endswith(".md"))]
+        for relative, text in ours(root)
+    }
     for words, _files, why in RETIRED:
         words = plainly(words)
-        for relative, text in read.items():
-            if words in text:
+        for relative, blocks in read.items():
+            if any(words in block for block in blocks):
                 found.append(f"{relative} says {words.splitlines()[0]!r} again: {why}")
     if found:
         print("A corrected sentence has come back:")
@@ -147,9 +191,21 @@ def main() -> None:
             print(f"  {line}")
         sys.exit(1)
     print(
-        f"{len(RETIRED)} corrected sentences checked against every file of ours, and "
-        "none of them has come back."
+        f"{len(RETIRED)} corrected sentences checked against {len(read)} files, and none "
+        "of them has come back."
     )
+    words_live_here = {".md", ".rs", ".toml", ".yml", ".yaml", ".py", ".mjs", ".js", ".txt",
+                       ".json", ".sh", ".cedar", ".cedarschema"}
+    unreadable = [n for n in UNREADABLE if pathlib.Path(n).suffix in words_live_here]
+    if UNREADABLE:
+        print(f"{len(UNREADABLE)} files could not be read as text and were not checked:")
+        for name in UNREADABLE:
+            print(f"  {name}")
+    if unreadable:
+        sys.exit(
+            "those are files that hold words of ours, so this check has answered for less "
+            "than it was asked about. Save them as UTF-8."
+        )
 
 
 if __name__ == "__main__":
