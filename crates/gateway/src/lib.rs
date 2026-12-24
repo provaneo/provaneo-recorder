@@ -27,6 +27,7 @@
 
 pub mod binding;
 pub mod card;
+pub mod mcp;
 mod proxy;
 pub mod sse;
 
@@ -63,6 +64,9 @@ pub struct Settings {
     /// is used as a prefix in front of the caller's own path.
     pub upstream: Uri,
     pub estate: String,
+    /// This run's own session grouping, used in a receipt where the protocol itself has
+    /// no session to name. MCP had sessions until revision 2026-07-28 removed them.
+    pub run_id: String,
     /// The principal from the configuration, used for a request that does not declare
     /// one of its own.
     pub principal: Value,

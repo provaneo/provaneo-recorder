@@ -33,16 +33,28 @@ is the most common reason this does not work first time.
 That is the connection. The rest of this page is where to find the file, and what to do
 when something does not look right.
 
+## If the entry has a `url` instead of a `command`
+
+Then your app connects to a tool server already running somewhere else, and there is no
+command to put the recorder in front of. Put it in front of the address instead:
+
+```
+provaneo-recorder gateway --config recorder.toml \
+  --listen 127.0.0.1:8930 --upstream https://tools.example.com
+```
+
+Then change the `url` in your app's own entry to `http://127.0.0.1:8930/mcp`, keeping
+whatever path the server used. Everything else stays as it is, headers included: the
+recorder forwards them untouched, so an API key your app sends still reaches the server.
+[docs/gateway.md](gateway.md) covers what is recorded and what is not.
+
 ## Who this does not work for yet
 
-- **A tool server reached by a web address.** If the entry has a `url` rather than a
-  `command`, your app connects to something already running somewhere else. There is no
-  command for the recorder to stand in front of, so nothing on this page applies.
 - **An agent that calls tools in its own code.** If the agent imports a library and calls
   it directly, the call never passes through a tool server, so the recorder never sees it.
   The [README](../README.md) says the same thing under "What it can and cannot see".
 
-Both are real gaps, not oversights. The recorder records what goes through it.
+That is a real gap, not an oversight. The recorder records what goes through it.
 
 ## Before you edit anything
 

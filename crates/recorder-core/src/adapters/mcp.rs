@@ -169,6 +169,13 @@ fn invocation(context: &Context, params: &Value) -> Value {
     Value::Object(invocation)
 }
 
+/// Fills in how a call went, once the answer to it has been seen. Used where the
+/// request and the answer are observed at different moments, as they are in the path of
+/// live traffic rather than in a capture of it.
+pub fn answered(observed: &mut Observed, pair: &Pair<'_>) {
+    observed.outcome = outcome(pair);
+}
+
 /// Three statuses, and `unknown` is one of them. A call with no response is not a
 /// failure: it is a call whose outcome nobody observed, and turning that into `failed`
 /// would be the recorder making something up.

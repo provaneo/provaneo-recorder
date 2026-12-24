@@ -1,15 +1,21 @@
-# Recording one agent handing work to another, live
+# Recording what goes past over HTTP
 
-The tap records an MCP server by sitting inside the pipe between the agent and the
-server. A2A has no pipe: it is HTTP between two services, so there is nothing to sit
-inside. To see a handover as it happens, the recorder has to be the address the caller
-sends to. That is the gateway shape.
+The tap records a tool server by sitting inside the pipe between the app and the server.
+Two things have no pipe to sit inside: one agent handing work to another, and an app
+reaching its tools at a web address. Both are HTTP between two services, so to see either
+as it happens the recorder has to be the address the caller sends to. That is the gateway
+shape, and it reads both.
 
 ```
   calling agent  ->  provaneo-recorder gateway  ->  the agent being called
-                            |
-                            writes a signed receipt for each handover
+  or an app                   |                     or the tool server
+                              writes a signed receipt for each handover
+                              and each tool call
 ```
+
+Which of the two a request is, the gateway reads from the request. The two protocols name
+nothing in common, so no call can be read as the wrong one, and there is no flag to set
+and get wrong.
 
 ```
 provaneo-recorder init --shape gateway --fail-mode open --when-full keep-oldest --for your-username
@@ -20,6 +26,9 @@ provaneo-recorder gateway --config recorder.toml \
 Then point the calling agent at `http://127.0.0.1:8080` instead of at the agent itself.
 
 ## The one piece of setup nobody expects
+
+This section is about agents. An app reaching tools at a web address is simpler: see
+[tools at a web address](#tools-an-app-reaches-through-a-web-address) below.
 
 An A2A client reads the called agent's card and then sends to the address **the card
 publishes**. If that card names the agent's own port, every client goes around the
@@ -96,11 +105,12 @@ digest in `action.tool_digest`. An agent whose skills change under the same name
 visible there and nowhere else, and a change is printed when it happens.
 
 A card that cannot be read is not a failure: traffic is forwarded as normal and the
-receipt says the agent being called was never named. The gateway keeps asking every two
-seconds until it gets one, because a gateway is often started before the agent it stands
-in front of.
+receipt says the agent being called was never named. While nothing answers at all the
+gateway asks again every two seconds, because a gateway is often started before the agent
+it stands in front of. An address that answers and has no card settles the question: it is
+said once, and a tool server is expected to have none.
 
-## What it records, and what it lets past
+## What it records of a handover, and what it lets past
 
 Recorded: a send, in either HTTP binding. `SendMessage` and `SendStreamingMessage` in the
 JSON-RPC binding; `POST /message:send` and `POST /message:stream` in HTTP+JSON. The
@@ -126,6 +136,62 @@ finished when the stream is, and it records where the task ended up:
 If the caller hangs up in the middle of a stream, that is an ending too, and it is
 recorded as one: `unknown`, with what had been seen so far.
 
+## Tools an app reaches through a web address
+
+The tap covers an app that starts its tool server as a child process. An app that reaches
+the same tools over HTTP has no pipe, and this is the same gateway in front of that:
+
+```
+provaneo-recorder init --shape gateway --fail-mode open --when-full keep-oldest --for your-username
+provaneo-recorder gateway --config recorder.toml \
+  --listen 127.0.0.1:8930 --upstream https://tools.internal
+```
+
+Then give the app `http://127.0.0.1:8930/mcp` as the server address instead of the tool
+server's own. That is the whole change: one address, in one place. The app's own path is
+kept under the upstream's, so whatever endpoint path the server uses still works.
+
+Recorded: `tools/call`. Read and not recorded: `initialize` and `tools/list`, whose
+answers say what the server is and what each tool looked like when it was offered.
+Forwarded untouched: everything else, including reading a resource, fetching a prompt and
+every notification. Reading is not an action.
+
+The operation is read from the body, never from the `Mcp-Method` and `Mcp-Name` headers
+that mirror it. A server is required to check that the two agree and an intermediary is
+not, so a record built from those headers could name a tool the server never ran.
+
+| Receipt field | Where it comes from |
+| --- | --- |
+| `action.protocol` | `mcp` and the revision, as one string. The revision comes from the `MCP-Protocol-Version` header, then from `params._meta`, then from the handshake, verbatim in each case. |
+| `action.transport` | `http`. The tap writes `stdio` here, and that is the only difference between a call recorded there and the same call recorded here. |
+| `action.tool_digest` | The definition this server presented for that tool, hashed. Absent for a tool this gateway never saw listed. |
+| `action.resource.server` | The server's own name from the handshake. Where there was no handshake, the address the call was forwarded to, because nothing else observed anything about the server. |
+| `agent` | The client's own name, from `params._meta` on the call or from the handshake. `--caller-name` fills the gap where there is neither. |
+| `invocation.session_id` | The protocol's session where there is one, and this run's own grouping where there is not. |
+| `principal` | The `--principal-header` on the request, or the configured name. Declared, never checked. |
+
+Two revisions of the transport are in use and the gateway reads both. Revision 2026-07-28
+removed the handshake and sessions altogether and carries the client's name on every
+request, so a gateway can read each call on its own. The revisions before it, 2025-03-26
+through 2025-11-25, open with `initialize` and a session id, and name both sides there
+and nowhere else; those two answers are read in passing so that a later call can still say
+who was talking to whom. The official SDK speaks up to 2025-11-25 at the time of writing,
+so that is the path the demo in `examples/mcp-web-tools` exercises.
+
+A streamed answer is read for the response and nothing else:
+
+| What the stream showed | `outcome.status` | `error_class` |
+| --- | --- | --- |
+| A result | `succeeded` | |
+| A result with `isError: true` | `failed` | `tool_error` |
+| An error | `failed` | `jsonrpc_error`, with the code |
+| Closed before any response | `unknown` | `stream_ended_without_response` |
+| No events at all | `unknown` | `stream_carried_no_events` |
+
+What a tool was given and what it returned are the customer's, and neither appears in a
+receipt. The arguments are recorded as names and a hash; the answer is read for how the
+call went and then forgotten.
+
 ## What it does not do
 
 - **gRPC.** A2A 1.0 has three bindings and this gateway speaks the two HTTP ones. A gRPC
@@ -135,9 +201,12 @@ recorded as one: `unknown`, with what had been seen so far.
   terminated in front of it, by your ingress, mesh or proxy. It speaks HTTPS upstream.
 - **Rewrite anything.** Not the card, not the message, not the headers that belong to the
   call. The only headers removed are the ones that belong to one hop by RFC 9110.
-- **Read a body larger than `--max-body-bytes`** (16 MB by default). Such a call is
-  forwarded in full and counted as one the recorder could not read, because a component
-  beside somebody else's agent must not grow to fit whatever arrives.
+- **Read a body larger than `--max-body-bytes`** (16 MB by default), in either direction.
+  Such a call is forwarded in full and counted as one the recorder could not read, because
+  a component beside somebody else's agent must not grow to fit whatever arrives. A
+  request above the cap leaves no receipt. An answer above the cap, which is what a tool
+  that returns a file looks like, leaves a receipt whose outcome is `unknown` with
+  `error_class = "answer_above_cap"`: the call was made and how it ended was not read.
 
 ## What it costs
 
@@ -151,6 +220,16 @@ the recorder added. `examples/a2a-agents/measure.sh` is the harness.
 | 200 handovers a second, blocking | 0.56 ms | 0.30 ms | 8 MB | none of 2,000 |
 | 1,000 handovers a second, blocking | 0.53 ms | 0.43 ms | 9 MB | none of 10,000 |
 | 200 handovers a second, streamed | 0.55 ms | 0.45 ms | 8 MB | none of 2,000 |
+
+The same measurement for tool calls at a web address, with every call carrying a tool
+digest so that the hashing is in the figure. `examples/mcp-web-tools/measure.sh` is the
+harness.
+
+| | Added p50 | Added p99 | Resident | Dropped |
+| --- | --- | --- | --- | --- |
+| 200 tool calls a second, blocking | 0.56 ms | 0.66 ms | 9 MB | none of 2,000 |
+| 1,000 tool calls a second, blocking | 0.50 ms | 0.43 ms | 9 MB | none of 10,000 |
+| 200 tool calls a second, streamed | 0.52 ms | 0.63 ms | 9 MB | none of 2,000 |
 
 Above about 2,000 handovers a second the recorder forwards faster than it can sign.
 20,000 calls fired at once were all forwarded, at 24 MB resident, and 15,653 observations

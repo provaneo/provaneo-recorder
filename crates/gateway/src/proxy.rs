@@ -9,7 +9,8 @@
 
 use crate::binding::{self, Call};
 use crate::card;
-use crate::sse::Watcher;
+use crate::mcp;
+use crate::sse;
 use crate::{client, full, Body, Counters, Hooks, Observation, Settings};
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -33,7 +34,15 @@ struct State {
     settings: Settings,
     hooks: Arc<dyn Hooks>,
     client: crate::Client,
+    /// What the called agent published about itself, where it is an agent.
     card: card::Shared,
+    /// What the tool server behind this gateway has said about itself, where it is a
+    /// tool server. One gateway stands in front of one of them, so one of these is
+    /// enough, and a tool definition belongs to the server rather than to a caller.
+    learned: mcp::Shared,
+    /// The address traffic is forwarded to, which is what names a server that the
+    /// current revision of MCP gives no way to name.
+    address: String,
     counters: Arc<Counters>,
 }
 
@@ -65,11 +74,18 @@ pub(crate) async fn run(
         settings.listen, settings.upstream
     ));
 
+    let address = settings
+        .upstream
+        .authority()
+        .map(|authority| authority.to_string())
+        .unwrap_or_default();
     let state = Arc::new(State {
         settings,
         hooks,
         client,
         card,
+        learned: mcp::shared(),
+        address,
         counters: Arc::clone(&counters),
     });
 
@@ -175,54 +191,45 @@ async fn proxy(state: Arc<State>, request: Request<Incoming>) -> Result<Response
         (body.boxed(), None, false)
     };
 
-    let (method, transport, params) =
-        match binding::classify(parts.method.as_str(), &path_and_query, parsed.as_ref()) {
-            Call::Send {
-                method,
-                transport,
-                params,
-            } => (method, transport, params),
-            Call::Other(reason) => {
-                if above_cap {
-                    state.counters.above_cap.fetch_add(1, Ordering::Relaxed);
-                    state.hooks.note(&format!(
-                        "a POST arrived with a body larger than the cap, so the gateway read \
-                     it as {reason}. It was forwarded in full and not recorded."
-                    ));
-                }
-                state
-                    .counters
-                    .passed_through
-                    .fetch_add(1, Ordering::Relaxed);
-                return forward(&state, parts, path_and_query, outgoing, None).await;
+    let plan = if mcp::speaks_mcp(
+        [
+            header(&parts.headers, mcp::METHOD_HEADER),
+            header(&parts.headers, mcp::PROTOCOL_HEADER),
+        ],
+        parsed.as_ref(),
+    ) {
+        tool_call(&state, &parts, parsed.as_ref())
+    } else {
+        handover(&state, &parts, &path_and_query, parsed.as_ref())
+    };
+
+    let (mut observed, lens) = match plan {
+        Plan::Record { observed, lens } => (observed, lens),
+        // The answer to this one says what the server is and what it offers, which is
+        // what lets a later call name both sides and carry a tool digest. It is read on
+        // its way back and nothing is written for it: a handshake is not an action.
+        Plan::Learn(request) => {
+            state
+                .counters
+                .passed_through
+                .fetch_add(1, Ordering::Relaxed);
+            return forward(
+                &state,
+                parts,
+                path_and_query,
+                outgoing,
+                Some(Follow::Learn(request)),
+            )
+            .await;
+        }
+        Plan::Pass(reason) => {
+            if above_cap {
+                state.counters.above_cap.fetch_add(1, Ordering::Relaxed);
+                state.hooks.note(&format!(
+                    "a POST arrived with a body larger than the cap, so the gateway read it \
+                     as {reason}. It was forwarded in full and not recorded."
+                ));
             }
-        };
-
-    let request_value = binding::as_request(&method, &params);
-    let revision = binding::revision(header(&parts.headers, "a2a-version"), parts.uri.query());
-    let context = a2a::Context {
-        revision,
-        transport: transport.to_string(),
-        caller: caller(&state.settings, &parts.headers),
-        callee: state
-            .card
-            .read()
-            .expect("card lock")
-            .as_ref()
-            .map(card::Card::as_callee),
-        principal: principal(&state.settings, &parts.headers),
-        estate: state.settings.estate.clone(),
-    };
-
-    let pair = a2a::Pair {
-        request: &request_value,
-        response: None,
-        latency_ms: None,
-    };
-    let mut observed = match a2a::observe(&context, &pair) {
-        Ok(observed) => observed,
-        Err(e) => {
-            state.hooks.note(&format!("a send was not understood: {e}"));
             state
                 .counters
                 .passed_through
@@ -248,7 +255,7 @@ async fn proxy(state: Arc<State>, request: Request<Incoming>) -> Result<Response
         state.counters.refused.fetch_add(1, Ordering::Relaxed);
         return Ok(refusal(
             StatusCode::FORBIDDEN,
-            transport,
+            lens.wire(),
             parsed.as_ref().and_then(|body| body.get("id")).cloned(),
             "POLICY_DENIED",
             stop.message,
@@ -261,20 +268,165 @@ async fn proxy(state: Arc<State>, request: Request<Incoming>) -> Result<Response
         parts,
         path_and_query,
         outgoing,
-        Some(Pending {
+        Some(Follow::Record(Pending {
             observed,
             decision,
-            transport,
-        }),
+            lens,
+        })),
     )
     .await
+}
+
+/// What the gateway intends to do with a request it has read.
+// One of these lives for the length of one request, on the stack. Boxing the smaller
+// members to even them up would buy a smaller value at the cost of an allocation in the
+// path of every call, which is the wrong way round for a component that stands in it.
+#[allow(clippy::large_enum_variant)]
+enum Plan {
+    /// A receipt is owed for this one, and the answer finishes it.
+    Record { observed: Observed, lens: Lens },
+    /// The answer teaches the gateway something, and nothing is recorded.
+    Learn(Value),
+    /// Nothing to record. Forwarded untouched, counted, and the reason kept.
+    Pass(&'static str),
+}
+
+/// Which protocol a request was read as. One gateway can stand in front of either, and
+/// the two are told apart per request rather than by a flag the operator has to set,
+/// because nothing is shared between the operations they name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Lens {
+    /// One agent handing work to another.
+    A2a { transport: &'static str },
+    /// An app reaching a tool server through a web address.
+    Mcp,
+}
+
+impl Lens {
+    /// The shape an answer and a refusal are written in. MCP has one binding over HTTP
+    /// and it is JSON-RPC; A2A has two and the request says which was used.
+    fn wire(&self) -> &'static str {
+        match self {
+            Lens::A2a { transport } => transport,
+            Lens::Mcp => "jsonrpc",
+        }
+    }
+}
+
+/// An app calling a tool through a web address.
+///
+/// The operation is read from the body and never from the header that mirrors it. A
+/// server is required to check that the two agree, but an intermediary is not, and a
+/// record built from a header that disagreed with the body would name the wrong tool.
+fn tool_call(
+    state: &Arc<State>,
+    parts: &hyper::http::request::Parts,
+    parsed: Option<&Value>,
+) -> Plan {
+    let (tool, request) = match mcp::classify(parsed) {
+        mcp::Call::ToolCall { tool, request } => (tool, request),
+        mcp::Call::Learn => return Plan::Learn(parsed.cloned().unwrap_or(Value::Null)),
+        mcp::Call::Other(reason) => return Plan::Pass(reason),
+    };
+    let context = state.learned.read().expect("learned lock").context_for(
+        &tool,
+        &request,
+        header(&parts.headers, mcp::PROTOCOL_HEADER),
+        header(&parts.headers, mcp::SESSION_HEADER),
+        caller(&state.settings, &parts.headers),
+        principal(&state.settings, &parts.headers),
+        state.settings.estate.clone(),
+        &state.address,
+        &state.settings.run_id,
+    );
+    match mcp::observe(&context, &request) {
+        Ok(observed) => Plan::Record {
+            observed,
+            lens: Lens::Mcp,
+        },
+        Err(e) => {
+            state
+                .hooks
+                .note(&format!("a tool call was not understood: {e}"));
+            Plan::Pass("a tool call that was not understood")
+        }
+    }
+}
+
+/// One agent handing work to another.
+fn handover(
+    state: &Arc<State>,
+    parts: &hyper::http::request::Parts,
+    path_and_query: &str,
+    parsed: Option<&Value>,
+) -> Plan {
+    let (method, transport, params) =
+        match binding::classify(parts.method.as_str(), path_and_query, parsed) {
+            Call::Send {
+                method,
+                transport,
+                params,
+            } => (method, transport, params),
+            Call::Other(reason) => return Plan::Pass(reason),
+        };
+
+    let request_value = binding::as_request(&method, &params);
+    let revision = binding::revision(header(&parts.headers, "a2a-version"), parts.uri.query());
+    let context = a2a::Context {
+        revision,
+        transport: transport.to_string(),
+        caller: caller(&state.settings, &parts.headers),
+        callee: state
+            .card
+            .read()
+            .expect("card lock")
+            .as_ref()
+            .map(card::Card::as_callee),
+        principal: principal(&state.settings, &parts.headers),
+        estate: state.settings.estate.clone(),
+    };
+
+    let pair = a2a::Pair {
+        request: &request_value,
+        response: None,
+        latency_ms: None,
+    };
+    match a2a::observe(&context, &pair) {
+        Ok(observed) => Plan::Record {
+            observed,
+            lens: Lens::A2a { transport },
+        },
+        Err(e) => {
+            state.hooks.note(&format!("a send was not understood: {e}"));
+            Plan::Pass("a send that was not understood")
+        }
+    }
 }
 
 /// An observation waiting for the answer that finishes it.
 struct Pending {
     observed: Observed,
     decision: Option<Decision>,
-    transport: &'static str,
+    lens: Lens,
+}
+
+/// What is to be done with the answer when it arrives.
+// Even up by boxing: no. See `Plan` above.
+#[allow(clippy::large_enum_variant)]
+enum Follow {
+    /// Finish this observation.
+    Record(Pending),
+    /// Read what the server said about itself. Nothing is recorded.
+    Learn(Value),
+}
+
+impl Follow {
+    fn pending(self) -> Option<Pending> {
+        match self {
+            Follow::Record(pending) => Some(pending),
+            Follow::Learn(_) => None,
+        }
+    }
 }
 
 async fn forward(
@@ -282,7 +434,7 @@ async fn forward(
     parts: hyper::http::request::Parts,
     path_and_query: String,
     body: Body,
-    pending: Option<Pending>,
+    follow: Option<Follow>,
 ) -> Result<Response<Body>, String> {
     let uri = upstream_uri(&state.settings.upstream, &path_and_query)?;
     let mut upstream = Request::builder().method(parts.method.clone()).uri(uri);
@@ -302,61 +454,160 @@ async fn forward(
 
     let response = match sent {
         Ok(Ok(response)) => response,
-        Ok(Err(e)) => return Ok(unreachable(state, pending, started, &e.to_string())),
+        Ok(Err(e)) => {
+            let pending = follow.and_then(Follow::pending);
+            return Ok(unreachable(state, pending, started, &e.to_string()));
+        }
         Err(_) => {
+            let pending = follow.and_then(Follow::pending);
             return Ok(unreachable(
                 state,
                 pending,
                 started,
-                "the called agent did not answer within the timeout",
-            ))
+                "the system being called did not answer within the timeout",
+            ));
         }
     };
 
     let (head, body) = response.into_parts();
-    let Some(pending) = pending else {
+    let Some(follow) = follow else {
         return Ok(rebuild(head, body.boxed()));
     };
+    let streamed = is_event_stream(&head);
+    let cap = state.settings.max_body_bytes;
 
-    // A streamed answer is handed back frame by frame and read in passing. Holding it
-    // until the task finished would turn a stream into a wait, which is the one thing a
-    // component in the path must never do to the thing it is watching.
-    if is_event_stream(&head) {
-        let tapped = Tapped {
-            inner: body,
-            watcher: Watcher::default(),
-            finish: Some(Finish {
-                hooks: Arc::clone(&state.hooks),
-                counters: Arc::clone(&state.counters),
-                observed: pending.observed,
-                decision: pending.decision,
-                started,
-            }),
-        };
-        return Ok(rebuild(head, BodyExt::boxed(tapped)));
+    match follow {
+        Follow::Learn(request) => {
+            // The session the server assigned, in the revisions that assigned one. It
+            // arrives with the answer to the handshake and is on every request after it.
+            let session = header(&head.headers, mcp::SESSION_HEADER).map(str::to_string);
+            if streamed {
+                let tail = Learning {
+                    answer: mcp::Answer::default(),
+                    request,
+                    session,
+                    learned: Arc::clone(&state.learned),
+                    hooks: Arc::clone(&state.hooks),
+                    done: false,
+                };
+                return Ok(rebuild(head, BodyExt::boxed(Tapped::new(body, tail))));
+            }
+            match read_capped(body, cap).await? {
+                Read::Buffered(bytes) => {
+                    let answer = serde_json::from_slice::<Value>(&bytes).ok();
+                    learn(
+                        &state.learned,
+                        state.hooks.as_ref(),
+                        &request,
+                        answer.as_ref(),
+                        session.as_deref(),
+                    );
+                    Ok(rebuild(head, full(bytes)))
+                }
+                // A list of tools larger than the cap is forwarded whole and not read,
+                // for the same reason a request body above the cap is: a component in
+                // somebody else's path does not grow to fit what it is handed.
+                Read::Oversize { prefix, rest } => {
+                    state.hooks.note(
+                        "this server's answer about itself is larger than --max-body-bytes, \
+                         so it was forwarded unread. Calls to its tools carry no digest.",
+                    );
+                    Ok(rebuild(head, chained(prefix, rest)))
+                }
+            }
+        }
+        Follow::Record(pending) => {
+            // A streamed answer is handed back frame by frame and read in passing.
+            // Holding it until the work finished would turn a stream into a wait, which
+            // is the one thing a component in the path must never do to what it watches.
+            if streamed {
+                let finish = Finish {
+                    hooks: Arc::clone(&state.hooks),
+                    counters: Arc::clone(&state.counters),
+                    observed: pending.observed,
+                    decision: pending.decision,
+                    started,
+                };
+                return Ok(match pending.lens {
+                    Lens::Mcp => rebuild(
+                        head,
+                        BodyExt::boxed(Tapped::new(
+                            body,
+                            Record::new(mcp::Watcher::default(), finish),
+                        )),
+                    ),
+                    Lens::A2a { .. } => rebuild(
+                        head,
+                        BodyExt::boxed(Tapped::new(
+                            body,
+                            Record::new(sse::Watcher::default(), finish),
+                        )),
+                    ),
+                });
+            }
+
+            let latency = || started.elapsed().as_millis() as u64;
+            match read_capped(body, cap).await? {
+                Read::Buffered(bytes) => {
+                    let answer = answer_value(pending.lens.wire(), head.status, &bytes);
+                    let mut observed = pending.observed;
+                    match pending.lens {
+                        Lens::Mcp => mcp::answered(&mut observed, answer.as_ref(), latency()),
+                        Lens::A2a { .. } => a2a::answered(
+                            &mut observed,
+                            &a2a::Pair {
+                                request: &Value::Null,
+                                response: answer.as_ref(),
+                                latency_ms: Some(latency()),
+                            },
+                        ),
+                    }
+                    state.hooks.record(Observation {
+                        observed,
+                        decision: pending.decision,
+                    });
+                    state.counters.observed.fetch_add(1, Ordering::Relaxed);
+                    Ok(rebuild(head, full(bytes)))
+                }
+                // The call was made and answered, and the answer was too large to read.
+                // A tool that returns a file is ordinary, so this is recorded as a call
+                // whose ending nobody read rather than as a failure.
+                Read::Oversize { prefix, rest } => {
+                    let mut observed = pending.observed;
+                    observed.outcome = json!({
+                        "status": "unknown",
+                        "error_class": "answer_above_cap",
+                        "latency_ms": latency(),
+                    });
+                    state.hooks.record(Observation {
+                        observed,
+                        decision: pending.decision,
+                    });
+                    state.counters.observed.fetch_add(1, Ordering::Relaxed);
+                    state.counters.above_cap.fetch_add(1, Ordering::Relaxed);
+                    Ok(rebuild(head, chained(prefix, rest)))
+                }
+            }
+        }
     }
+}
 
-    let bytes = body
-        .collect()
-        .await
-        .map_err(|e| format!("the called agent's answer could not be read: {e}"))?
-        .to_bytes();
-    let answer = answer_value(pending.transport, head.status, &bytes);
-    let mut observed = pending.observed;
-    a2a::answered(
-        &mut observed,
-        &a2a::Pair {
-            request: &Value::Null,
-            response: answer.as_ref(),
-            latency_ms: Some(started.elapsed().as_millis() as u64),
-        },
-    );
-    state.hooks.record(Observation {
-        observed,
-        decision: pending.decision,
-    });
-    state.counters.observed.fetch_add(1, Ordering::Relaxed);
-    Ok(rebuild(head, full(bytes)))
+/// Takes in what a server said about itself, and says out loud anything the operator
+/// should know. A changed tool definition is the one thing here worth a line.
+fn learn(
+    learned: &mcp::Shared,
+    hooks: &dyn Hooks,
+    request: &Value,
+    answer: Option<&Value>,
+    session: Option<&str>,
+) {
+    let note = learned
+        .write()
+        .expect("learned lock")
+        .learn(request, answer, session);
+    if let Some(note) = note {
+        hooks.note(&note);
+    }
 }
 
 /// The answer in the shape the adapter reads: a JSON-RPC envelope. The HTTP+JSON binding
@@ -691,31 +942,77 @@ struct Finish {
     started: Instant,
 }
 
-/// A streamed answer on its way back to the caller, read as it passes.
-struct Tapped {
-    inner: Incoming,
-    watcher: Watcher,
+/// Something that reads a streamed answer as it passes and acts once, at the end.
+trait Tail: Send + Unpin + 'static {
+    fn push(&mut self, data: &[u8]);
+    /// The stream ended, or the caller hung up before it did. Both are endings, and the
+    /// second is recorded as what it is. Called exactly once.
+    fn finish(&mut self);
+}
+
+/// What a streamed answer says about how the call went. The two protocols stream
+/// different things, so each reads its own, and both leave the forwarding untouched.
+trait Watch: Send + Unpin + 'static {
+    fn push(&mut self, data: &[u8]);
+    fn fill(&self, observed: &mut Observed, latency_ms: u64);
+}
+
+impl Watch for sse::Watcher {
+    fn push(&mut self, data: &[u8]) {
+        sse::Watcher::push(self, data);
+    }
+
+    fn fill(&self, observed: &mut Observed, latency_ms: u64) {
+        observed.outcome = self.outcome(latency_ms);
+        // A fresh delegation carries neither id in the request, because the called agent
+        // assigns both, and the stream is where they first appear. Without them the
+        // receipts of a longer delegation cannot be joined into one chain.
+        if let Some(task_id) = self.task_id() {
+            a2a::note(observed, "task_id", task_id);
+        }
+        if let Some(context_id) = self.context_id() {
+            a2a::note(observed, "session_id", context_id);
+        }
+    }
+}
+
+impl Watch for mcp::Watcher {
+    fn push(&mut self, data: &[u8]) {
+        mcp::Watcher::push(self, data);
+    }
+
+    fn fill(&self, observed: &mut Observed, latency_ms: u64) {
+        observed.outcome = self.outcome(latency_ms);
+    }
+}
+
+/// A streamed answer to a call a receipt is owed for.
+struct Record<W: Watch> {
+    watcher: W,
     finish: Option<Finish>,
 }
 
-impl Tapped {
-    /// Called when the stream ends, and also when the caller hangs up before it does.
-    /// Both are endings, and the second is recorded as what it is: an answer nobody saw
-    /// the end of.
-    fn complete(&mut self) {
+impl<W: Watch> Record<W> {
+    fn new(watcher: W, finish: Finish) -> Self {
+        Self {
+            watcher,
+            finish: Some(finish),
+        }
+    }
+}
+
+impl<W: Watch> Tail for Record<W> {
+    fn push(&mut self, data: &[u8]) {
+        self.watcher.push(data);
+    }
+
+    fn finish(&mut self) {
         let Some(finish) = self.finish.take() else {
             return;
         };
         let mut observed = finish.observed;
-        observed.outcome = self
-            .watcher
-            .outcome(finish.started.elapsed().as_millis() as u64);
-        if let Some(task_id) = self.watcher.task_id() {
-            a2a::note(&mut observed, "task_id", task_id);
-        }
-        if let Some(context_id) = self.watcher.context_id() {
-            a2a::note(&mut observed, "session_id", context_id);
-        }
+        self.watcher
+            .fill(&mut observed, finish.started.elapsed().as_millis() as u64);
         finish.hooks.record(Observation {
             observed,
             decision: finish.decision,
@@ -724,7 +1021,50 @@ impl Tapped {
     }
 }
 
-impl hyper::body::Body for Tapped {
+/// A streamed answer that says what the server is and what it offers.
+struct Learning {
+    answer: mcp::Answer,
+    request: Value,
+    session: Option<String>,
+    learned: mcp::Shared,
+    hooks: Arc<dyn Hooks>,
+    done: bool,
+}
+
+impl Tail for Learning {
+    fn push(&mut self, data: &[u8]) {
+        self.answer.push(data);
+    }
+
+    fn finish(&mut self) {
+        if self.done {
+            return;
+        }
+        self.done = true;
+        let answer = self.answer.take();
+        learn(
+            &self.learned,
+            self.hooks.as_ref(),
+            &self.request,
+            answer.as_ref(),
+            self.session.as_deref(),
+        );
+    }
+}
+
+/// A streamed answer on its way back to the caller, read as it passes.
+struct Tapped<T: Tail> {
+    inner: Incoming,
+    tail: T,
+}
+
+impl<T: Tail> Tapped<T> {
+    fn new(inner: Incoming, tail: T) -> Self {
+        Self { inner, tail }
+    }
+}
+
+impl<T: Tail> hyper::body::Body for Tapped<T> {
     type Data = Bytes;
     type Error = hyper::Error;
 
@@ -736,16 +1076,16 @@ impl hyper::body::Body for Tapped {
         match Pin::new(&mut this.inner).poll_frame(cx) {
             Poll::Ready(Some(Ok(frame))) => {
                 if let Some(data) = frame.data_ref() {
-                    this.watcher.push(data);
+                    this.tail.push(data);
                 }
                 Poll::Ready(Some(Ok(frame)))
             }
             Poll::Ready(Some(Err(e))) => {
-                this.complete();
+                this.tail.finish();
                 Poll::Ready(Some(Err(e)))
             }
             Poll::Ready(None) => {
-                this.complete();
+                this.tail.finish();
                 Poll::Ready(None)
             }
             Poll::Pending => Poll::Pending,
@@ -753,9 +1093,9 @@ impl hyper::body::Body for Tapped {
     }
 }
 
-impl Drop for Tapped {
+impl<T: Tail> Drop for Tapped<T> {
     fn drop(&mut self) {
-        self.complete();
+        self.tail.finish();
     }
 }
 
@@ -768,6 +1108,7 @@ mod tests {
             listen: "127.0.0.1:0".parse().unwrap(),
             upstream: "http://agent.example.com/a2a".parse().unwrap(),
             estate: "partner-agents".into(),
+            run_id: "ses_test".into(),
             principal: json!({ "type": "system" }),
             principal_header: Some("X-Provaneo-Principal".into()),
             caller_header: Some("X-Provaneo-Agent".into()),

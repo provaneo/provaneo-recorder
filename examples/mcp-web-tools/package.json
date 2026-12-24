@@ -1,0 +1,10 @@
+{
+  "name": "provaneo-mcp-web-tools",
+  "private": true,
+  "type": "module",
+  "description": "An app and a tool server talking MCP over a web address, used to check that the gateway records a live tool call.",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "express": "^5.1.0"
+  }
+}

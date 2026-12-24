@@ -13,24 +13,22 @@
 use recorder_core::adapters::a2a;
 use serde_json::{json, Map, Value};
 
-/// What has gone past so far. One of these belongs to one streamed response.
+/// Events out of a byte stream. Both protocols the gateway reads can answer with a
+/// stream, and they divide it into events the same way, so they divide it here once.
 #[derive(Debug, Default)]
-pub struct Watcher {
-    /// Bytes of a frame that have arrived without the blank line that ends it.
+pub struct Frames {
+    /// Bytes of an event that have arrived without the blank line that ends it.
     partial: String,
-    events: u64,
-    last_state: Option<String>,
-    task_id: Option<String>,
-    context_id: Option<String>,
-    saw_message: bool,
-    error: Option<Value>,
 }
 
-impl Watcher {
-    pub fn push(&mut self, chunk: &[u8]) {
+impl Frames {
+    /// Whatever events this chunk completed. A chunk is handed on before it is parsed,
+    /// so nothing here delays a byte of the answer.
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
         // A multi-byte character can be split across two frames, so the undecodable tail
         // is kept rather than replaced: replacing it would corrupt the next event.
         self.partial.push_str(&String::from_utf8_lossy(chunk));
+        let mut events = Vec::new();
         while let Some(end) = self
             .partial
             .find("\n\n")
@@ -41,12 +39,14 @@ impl Watcher {
             } else {
                 4
             };
-            let event: String = self.partial.drain(..end + separator).collect();
-            self.read(&event);
+            events.push(self.partial.drain(..end + separator).collect());
         }
+        events
     }
 
-    fn read(&mut self, event: &str) {
+    /// The `data` of one event, parsed. A comment line, a keep-alive or anything that is
+    /// not JSON is not an event as far as either reader is concerned.
+    pub fn data(event: &str) -> Option<Value> {
         let mut data = String::new();
         for line in event.lines() {
             if let Some(rest) = line.strip_prefix("data:") {
@@ -54,11 +54,34 @@ impl Watcher {
             }
         }
         if data.is_empty() {
-            return;
+            return None;
         }
-        let Ok(value) = serde_json::from_str::<Value>(&data) else {
-            return;
-        };
+        serde_json::from_str::<Value>(&data).ok()
+    }
+}
+
+/// What has gone past so far. One of these belongs to one streamed response.
+#[derive(Debug, Default)]
+pub struct Watcher {
+    frames: Frames,
+    events: u64,
+    last_state: Option<String>,
+    task_id: Option<String>,
+    context_id: Option<String>,
+    saw_message: bool,
+    error: Option<Value>,
+}
+
+impl Watcher {
+    pub fn push(&mut self, chunk: &[u8]) {
+        for event in self.frames.push(chunk) {
+            if let Some(value) = Frames::data(&event) {
+                self.read(&value);
+            }
+        }
+    }
+
+    fn read(&mut self, value: &Value) {
         self.events += 1;
         // A stream event carries exactly one of task, message, statusUpdate or
         // artifactUpdate (specification 4.2). Only the first three say anything about
@@ -69,7 +92,7 @@ impl Watcher {
         if value.get("message").is_some() {
             self.saw_message = true;
         }
-        self.read_value(&value);
+        self.read_value(value);
         // The JSON-RPC binding wraps each event in a response envelope, so the same
         // members appear one level down.
         if let Some(result) = value.get("result") {

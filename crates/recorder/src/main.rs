@@ -66,33 +66,36 @@ enum Command {
         #[arg(last = true, required = true)]
         upstream: Vec<String>,
     },
-    /// Record live agent-to-agent traffic by standing in its path.
+    /// Record live traffic over HTTP by standing in its path.
     ///
-    /// A2A runs over HTTP between two services, so there is no pipe to sit inside: to
-    /// see a handover as it happens, the recorder has to be the address the caller
-    /// sends to. It forwards every byte, including a streamed answer frame by frame,
-    /// and writes a signed receipt for each handover that goes through it.
+    /// Two things reach a system over HTTP rather than through a pipe: one agent handing
+    /// work to another, and an app calling a tool at a web address. Neither has a pipe to
+    /// sit inside, so to see them as they happen the recorder has to be the address the
+    /// caller sends to. It forwards every byte, including a streamed answer frame by
+    /// frame, and writes a signed receipt for each handover and each tool call that goes
+    /// through it. Which of the two a request is, it reads from the request.
     Gateway {
         #[arg(long)]
         config: PathBuf,
         /// Where to listen. This is the address the calling agent is pointed at.
         #[arg(long, default_value = "127.0.0.1:8080")]
         listen: String,
-        /// The agent being called, as a URL. A path here is used as a prefix in front
-        /// of the caller's own path.
+        /// The agent or tool server being called, as a URL. A path here is used as a
+        /// prefix in front of the caller's own path.
         #[arg(long)]
         upstream: String,
         /// The request header that names who a call is made for, such as
         /// `X-Provaneo-Principal`. Without it, every receipt of this run carries the
         /// principal from the configuration file. Either way the name is declared and
-        /// not checked: A2A carries no human identity.
+        /// not checked: neither protocol carries a human identity.
         #[arg(long)]
         principal_header: Option<String>,
-        /// The request header that names the calling agent, for a gateway in front of
-        /// several of them.
+        /// The request header that names the caller, for a gateway in front of several
+        /// of them. An MCP client names itself in the call, so this fills a gap rather
+        /// than replacing what was observed.
         #[arg(long)]
         caller_header: Option<String>,
-        /// The calling agent's name, where there is only one.
+        /// The caller's name, where there is only one.
         #[arg(long)]
         caller_name: Option<String>,
         /// How much of a request body is read in order to record it. A body above this
@@ -102,7 +105,8 @@ enum Command {
         /// How long to wait for the called agent.
         #[arg(long, default_value_t = 30_000)]
         timeout_ms: u64,
-        /// How often to fetch the called agent's card again. 0 fetches it once.
+        /// How often to fetch the called agent's card again. 0 fetches it once. A tool
+        /// server has no card and none is looked for after the first answer.
         #[arg(long, default_value_t = 300)]
         card_refresh_secs: u64,
         /// Print the receipts that would be written and write nothing.
@@ -1702,6 +1706,7 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
         listen,
         upstream,
         estate: config.recorder.estate.clone(),
+        run_id: format!("ses_{}", ulid::new(time::now_ms())),
         principal: principal(&config),
         principal_header: args.principal_header,
         caller_header: args.caller_header,
@@ -1720,32 +1725,31 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
 
     let count = |n: &AtomicU64| n.load(Ordering::Relaxed);
     eprintln!(
-        "provaneo-recorder: {} request{} forwarded, {} handover{} observed, {} not a send.",
+        "provaneo-recorder: {} request{} forwarded, {} recorded, {} not an action.",
         count(&counters.forwarded),
         plural(count(&counters.forwarded)),
         count(&counters.observed),
-        plural(count(&counters.observed)),
         count(&counters.passed_through),
     );
     if count(&counters.refused) > 0 {
         eprintln!(
             "provaneo-recorder: {} call{} were refused by your own rules and never reached \
-             the called agent.",
+             the system being called.",
             count(&counters.refused),
             plural(count(&counters.refused)),
         );
     }
     if count(&counters.above_cap) > 0 {
         eprintln!(
-            "provaneo-recorder: {} request{} had a body larger than --max-body-bytes. They \
-             were forwarded in full and are not in the record.",
+            "provaneo-recorder: {} call{} had a body larger than --max-body-bytes. They were \
+             forwarded in full, and what the gateway could not read is not in the record.",
             count(&counters.above_cap),
             plural(count(&counters.above_cap)),
         );
     }
     if count(&counters.unreachable) > 0 {
         eprintln!(
-            "provaneo-recorder: the called agent could not be reached {} time{}.",
+            "provaneo-recorder: the system being called could not be reached {} time{}.",
             count(&counters.unreachable),
             plural(count(&counters.unreachable)),
         );

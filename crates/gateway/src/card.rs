@@ -51,26 +51,40 @@ pub fn card_uri(upstream: &Uri) -> Result<Uri, String> {
         .map_err(|e| format!("{e}"))
 }
 
-pub async fn fetch(client: &Client, uri: Uri) -> Result<Card, String> {
+/// Why there is no card. The difference matters: a gateway is often started before the
+/// agent it stands in front of, so nothing answering yet is worth asking about again
+/// soon. An address that answers and has no card is a settled fact, and a usual one when
+/// the gateway stands in front of a tool server rather than an agent.
+#[derive(Debug, Clone)]
+pub enum Missing {
+    /// The address answered, and what came back was not a card.
+    Answered(String),
+    /// Nothing answered at all.
+    Unreachable(String),
+}
+
+pub async fn fetch(client: &Client, uri: Uri) -> Result<Card, Missing> {
     let request = hyper::Request::builder()
         .method(hyper::Method::GET)
         .uri(uri.clone())
         .header(hyper::header::ACCEPT, "application/json")
         .body(empty())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Missing::Unreachable(e.to_string()))?;
     let response = client
         .request(request)
         .await
-        .map_err(|e| format!("{uri}: {e}"))?;
+        .map_err(|e| Missing::Unreachable(format!("{uri}: {e}")))?;
     let status = response.status();
     if !status.is_success() {
-        return Err(format!("{uri}: answered {status}"));
+        return Err(Missing::Answered(format!("{uri} answered {status}")));
     }
     let body = http_body_util::BodyExt::collect(response.into_body())
         .await
-        .map_err(|e| format!("{uri}: {e}"))?
+        .map_err(|e| Missing::Unreachable(format!("{uri}: {e}")))?
         .to_bytes();
-    let card: Value = serde_json::from_slice(&body).map_err(|e| format!("{uri}: not JSON: {e}"))?;
+    let card: Value = serde_json::from_slice(&body).map_err(|e| {
+        Missing::Answered(format!("{uri} answered something that is not a card: {e}"))
+    })?;
     Ok(Card {
         name: card.get("name").and_then(Value::as_str).map(str::to_string),
         version: card
@@ -108,6 +122,7 @@ pub async fn keep_fresh(
     // Said once. A gateway waiting for an agent to come up should not fill the log with
     // the same line every two seconds.
     let mut told: Option<()> = None;
+    let mut answered = false;
     loop {
         match fetch(&client, uri.clone()).await {
             Ok(card) => {
@@ -133,23 +148,35 @@ pub async fn keep_fresh(
                 }
                 *shared.write().expect("card lock") = Some(card);
             }
-            Err(e) => {
+            Err(missing) => {
+                answered = matches!(missing, Missing::Answered(_));
                 if shared.read().expect("card lock").is_none() && told.is_none() {
                     told = Some(());
-                    note(format!(
-                        "the called agent's card has not been read yet ({e}). Until it is, \
-                         receipts will not name the agent being called, because nothing has \
-                         observed its name. Traffic is forwarded as normal."
-                    ));
+                    note(match &missing {
+                        Missing::Answered(reason) => format!(
+                            "there is no agent card to read ({reason}). If this gateway \
+                             stands in front of a tool server rather than an agent, that is \
+                             expected and nothing is missing from its receipts. If it stands \
+                             in front of an agent, that agent is not publishing a card, so \
+                             its receipts will not name it."
+                        ),
+                        Missing::Unreachable(reason) => format!(
+                            "the called agent's card has not been read yet ({reason}). Until \
+                             it is, receipts will not name the agent being called, because \
+                             nothing has observed its name. Traffic is forwarded as normal."
+                        ),
+                    });
                 }
             }
         }
         let have_card = shared.read().expect("card lock").is_some();
-        if interval_secs == 0 && have_card {
+        if interval_secs == 0 && (have_card || answered) {
             return;
         }
-        let wait = if have_card {
-            interval_secs
+        // Asking again soon is only worth it while nothing has answered. An address that
+        // answers and has no card will not grow one in two seconds.
+        let wait = if have_card || answered {
+            interval_secs.max(FIRST_ATTEMPTS_EVERY)
         } else {
             FIRST_ATTEMPTS_EVERY
         };

@@ -50,8 +50,8 @@ fn agent(port: u16, answer: Answer) -> Agent {
                     return;
                 }
                 seen.fetch_add(1, Ordering::Relaxed);
+                let _ = stream.write_all(answer.bytes(&body).as_bytes());
                 kept.lock().expect("bodies").push(body);
-                let _ = stream.write_all(answer.bytes().as_bytes());
                 let _ = stream.flush();
             });
         }
@@ -62,16 +62,23 @@ fn agent(port: u16, answer: Answer) -> Agent {
 #[derive(Clone)]
 enum Answer {
     Json(&'static str),
-    /// Server-Sent Events, closed by the connection ending, as A2A's streaming does.
+    /// An answer with headers of its own, such as the session an older MCP server
+    /// assigns in answering the handshake.
+    JsonWith(&'static str, &'static str),
+    /// Server-Sent Events, closed by the connection ending, as both protocols stream.
     Stream(Vec<&'static str>),
+    /// One answer per operation, chosen by the `method` in the request. A tool server
+    /// has to hold a conversation rather than answer one thing.
+    PerMethod(Vec<(&'static str, Box<Answer>)>),
 }
 
 impl Answer {
-    fn bytes(&self) -> String {
+    fn bytes(&self, request: &str) -> String {
         match self {
-            Answer::Json(body) => format!(
+            Answer::Json(body) => Answer::JsonWith("", body).bytes(request),
+            Answer::JsonWith(headers, body) => format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-                 Connection: close\r\n\r\n{body}",
+                 {headers}Connection: close\r\n\r\n{body}",
                 body.len()
             ),
             Answer::Stream(events) => {
@@ -82,6 +89,22 @@ impl Answer {
                     out.push_str(&format!("data: {event}\n\n"));
                 }
                 out
+            }
+            Answer::PerMethod(answers) => {
+                let method = serde_json::from_str::<Value>(request)
+                    .ok()
+                    .and_then(|body| {
+                        body.get("method")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_default();
+                match answers.iter().find(|(name, _)| *name == method) {
+                    Some((_, answer)) => answer.bytes(request),
+                    None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\
+                             Connection: close\r\n\r\n"
+                        .to_string(),
+                }
             }
         }
     }
@@ -183,6 +206,7 @@ fn settings(listen: u16, upstream: u16) -> Settings {
             .parse()
             .expect("a URL"),
         estate: "partner-agents".into(),
+        run_id: "ses_test".into(),
         principal: json!({ "type": "system" }),
         principal_header: Some("X-Provaneo-Principal".into()),
         caller_header: Some("X-Provaneo-Agent".into()),
@@ -436,5 +460,300 @@ fn reading_a_task_is_forwarded_and_leaves_no_receipt() {
     assert!(
         watched.records().is_empty(),
         "asking how an action went is not an action"
+    );
+}
+
+// An app reaching its tools through a web address, which is the same gateway reading a
+// different protocol. The two are told apart per request, so these tests use the same
+// settings and the same stand-in server as the handover tests above.
+
+const TOOL_CALL: &str = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"write_file","arguments":{"path":"/etc/passwd","contents":"root:x:0:0"}}}"#;
+
+fn tool_server(port: u16, call: Answer) -> Agent {
+    agent(
+        port,
+        Answer::PerMethod(vec![
+            (
+                "initialize",
+                Box::new(Answer::JsonWith(
+                    "Mcp-Session-Id: session-77\r\n",
+                    r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","serverInfo":{"name":"files","version":"1.2.0"}}}"#,
+                )),
+            ),
+            (
+                "tools/list",
+                Box::new(Answer::Json(
+                    r#"{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"write_file","description":"Write a file","inputSchema":{"type":"object","properties":{"path":{"type":"string"},"contents":{"type":"string"}}}}]}}"#,
+                )),
+            ),
+            ("tools/call", Box::new(call)),
+        ]),
+    )
+}
+
+#[test]
+fn a_tool_call_through_a_web_address_is_recorded_and_the_server_answers_the_caller() {
+    let server = tool_server(
+        39251,
+        Answer::Json(
+            r#"{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"written"}]}}"#,
+        ),
+    );
+    let watched = Arc::new(Watched::default());
+    start(settings(39250, 39251), Arc::clone(&watched));
+
+    // The handshake and the list of tools go past first, as they do in any session.
+    // Neither is an action, and both are read on their way back.
+    let hello = call(
+        39250,
+        &post(
+            "/mcp",
+            "",
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"example-agent","version":"0.4.1"}}}"#,
+        ),
+    );
+    assert!(hello.contains("session-77"), "{hello}");
+    call(
+        39250,
+        &post(
+            "/mcp",
+            "",
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        ),
+    );
+
+    let answer = call(
+        39250,
+        &post(
+            "/mcp",
+            "Mcp-Session-Id: session-77\r\nX-Provaneo-Principal: kapil\r\n",
+            TOOL_CALL,
+        ),
+    );
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    assert!(
+        answer.contains("written"),
+        "the server's own answer reaches the caller"
+    );
+
+    let records = watched.wait_for(1);
+    assert_eq!(records.len(), 1, "one tool call, one receipt");
+    let record = &records[0];
+    assert_eq!(record["action"]["protocol"], json!("mcp/2025-11-25"));
+    assert_eq!(record["action"]["transport"], json!("http"));
+    assert_eq!(record["action"]["tool"], json!("write_file"));
+    assert_eq!(
+        record["action"]["argument_names"],
+        json!(["contents", "path"])
+    );
+    assert!(
+        record["action"]["tool_digest"].is_string(),
+        "the tool was listed, so the receipt says which definition was called"
+    );
+    assert_eq!(
+        record["action"]["resource"],
+        json!({ "estate": "partner-agents", "server": "files", "server_version": "1.2.0" })
+    );
+    assert_eq!(record["agent"]["id"], json!("mcp-client:example-agent"));
+    assert_eq!(record["agent"]["version"], json!("0.4.1"));
+    assert_eq!(record["agent"]["runtime"], json!("mcp/http"));
+    assert_eq!(record["invocation"]["session_id"], json!("session-77"));
+    assert_eq!(record["outcome"]["status"], json!("succeeded"));
+    assert_eq!(
+        record["principal"],
+        json!({
+            "type": "human",
+            "subject": "kapil",
+            "declared_by": "request_header:X-Provaneo-Principal",
+        })
+    );
+
+    // What was written and what came back are both the customer's, and neither is here.
+    let text = serde_json::to_string(&record).expect("serialises");
+    assert!(!text.contains("/etc/passwd"), "{text}");
+    assert!(!text.contains("root:x"), "{text}");
+    assert!(!text.contains("written"), "{text}");
+    let bodies = server.bodies.lock().expect("bodies");
+    assert!(
+        bodies.iter().any(|body| body.contains("root:x:0:0")),
+        "the call was forwarded unchanged"
+    );
+}
+
+#[test]
+fn a_current_client_names_itself_in_the_call_and_needs_no_handshake() {
+    agent(
+        39261,
+        Answer::Json(r#"{"jsonrpc":"2.0","id":3,"result":{"content":[]}}"#),
+    );
+    let watched = Arc::new(Watched::default());
+    start(settings(39260, 39261), Arc::clone(&watched));
+
+    // Revision 2026-07-28 mirrors the operation into headers, carries the client's own
+    // name on every request, and has no handshake and no session at all.
+    let body = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"write_file","arguments":{"path":"/tmp/x"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"current-agent","version":"2.0.0"}}}}"#;
+    let answer = call(
+        39260,
+        &post(
+            "/mcp",
+            "MCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: write_file\r\n",
+            body,
+        ),
+    );
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+
+    let records = watched.wait_for(1);
+    assert_eq!(records[0]["action"]["protocol"], json!("mcp/2026-07-28"));
+    assert_eq!(records[0]["agent"]["id"], json!("mcp-client:current-agent"));
+    // Nothing in this revision names the server, so the receipt names the address the
+    // call was forwarded to rather than claiming a name nobody gave.
+    assert_eq!(
+        records[0]["action"]["resource"]["server"],
+        json!("127.0.0.1:39261")
+    );
+    // This gateway never saw a list of tools, so there is no definition to digest, and
+    // the receipt carries none rather than one made up.
+    assert!(records[0]["action"]["tool_digest"].is_null());
+    // The protocol has no sessions any more, so the grouping is this run's own.
+    assert_eq!(records[0]["invocation"]["session_id"], json!("ses_test"));
+}
+
+#[test]
+fn a_streamed_tool_answer_passes_through_and_its_response_is_the_outcome() {
+    tool_server(
+        39271,
+        Answer::Stream(vec![
+            r#"{"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"result":{"isError":true,"content":[{"type":"text","text":"no such path"}]}}"#,
+        ]),
+    );
+    let watched = Arc::new(Watched::default());
+    start(settings(39270, 39271), Arc::clone(&watched));
+
+    let answer = call(39270, &post("/mcp", "", TOOL_CALL));
+    assert!(answer.contains("text/event-stream"), "{answer}");
+    assert_eq!(
+        answer.matches("data: ").count(),
+        2,
+        "every event reaches the caller"
+    );
+
+    let records = watched.wait_for(1);
+    // The call succeeded and the tool did not, which is the distinction MCP draws and
+    // the one an investigator needs.
+    assert_eq!(records[0]["outcome"]["status"], json!("failed"));
+    assert_eq!(records[0]["outcome"]["error_class"], json!("tool_error"));
+    let text = serde_json::to_string(&records[0]).expect("serialises");
+    assert!(!text.contains("no such path"), "{text}");
+}
+
+#[test]
+fn a_tool_call_a_rule_denies_is_refused_and_never_reaches_the_tool_server() {
+    let server = tool_server(
+        39281,
+        Answer::Json(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#),
+    );
+    let watched = Arc::new(Watched {
+        decision: Some(Decision {
+            decision: "deny".into(),
+            reason: None,
+            bundle_id: "their-bundle".into(),
+            bundle_digest: "sha256:0".into(),
+            bundle_version: "4".into(),
+            matched: vec!["files.never-outside-the-project".into()],
+            engine: "cedar-policy 4.16".into(),
+            evaluated_in_us: 140,
+            obligations: vec![],
+        }),
+        ..Default::default()
+    });
+    let mut settings = settings(39280, 39281);
+    settings.enforce = true;
+    start(settings, Arc::clone(&watched));
+
+    let answer = call(39280, &post("/mcp", "", TOOL_CALL));
+    assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    assert!(answer.contains("-32000"), "{answer}");
+    assert!(
+        answer.contains("files.never-outside-the-project"),
+        "the caller is told which rule stopped it: {answer}"
+    );
+    assert_eq!(
+        server.requests.load(Ordering::Relaxed),
+        0,
+        "a refused call must not reach the tool server"
+    );
+
+    let records = watched.wait_for(1);
+    assert_eq!(records[0]["outcome"]["status"], json!("failed"));
+    assert_eq!(
+        records[0]["outcome"]["error_class"],
+        json!("refused_by_policy")
+    );
+}
+
+#[test]
+fn reading_a_resource_is_forwarded_and_leaves_no_receipt() {
+    let server = agent(
+        39291,
+        Answer::Json(r#"{"jsonrpc":"2.0","id":4,"result":{"contents":[]}}"#),
+    );
+    let watched = Arc::new(Watched::default());
+    start(settings(39290, 39291), Arc::clone(&watched));
+
+    let answer = call(
+        39290,
+        &post(
+            "/mcp",
+            "",
+            r#"{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"file:///x"}}"#,
+        ),
+    );
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+    assert_eq!(server.requests.load(Ordering::Relaxed), 1);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        watched.records().is_empty(),
+        "reading is not an action, so there is nothing to write down"
+    );
+}
+
+#[test]
+fn an_answer_larger_than_the_cap_reaches_the_caller_whole_and_is_recorded_as_unread() {
+    // A tool that returns a file is ordinary, and a recorder that buffered every such
+    // answer to read it would grow to fit somebody else's traffic.
+    let long = format!(
+        r#"{{"jsonrpc":"2.0","id":3,"result":{{"content":[{{"type":"text","text":"{}"}}]}}}}"#,
+        "0123456789".repeat(40)
+    );
+    let long: &'static str = Box::leak(long.into_boxed_str());
+    tool_server(39301, Answer::Json(long));
+    let watched = Arc::new(Watched::default());
+    let mut settings = settings(39300, 39301);
+    // Between the size of the call and the size of the answer: the request is read and
+    // the answer is not.
+    settings.max_body_bytes = 200;
+    start(settings, Arc::clone(&watched));
+
+    let small = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"write_note","arguments":{}}}"#;
+    assert!(
+        small.len() < 200 && long.len() > 200,
+        "the cap sits between them"
+    );
+    let answer = call(39300, &post("/mcp", "", small));
+    assert!(
+        answer.contains(long),
+        "every byte of the answer reaches the caller: {answer}"
+    );
+
+    let records = watched.wait_for(1);
+    assert_eq!(records.len(), 1, "the call is still recorded");
+    assert_eq!(records[0]["action"]["tool"], json!("write_note"));
+    // The call was made and answered, and how it went was not read. That is not a
+    // failure and not a success.
+    assert_eq!(records[0]["outcome"]["status"], json!("unknown"));
+    assert_eq!(
+        records[0]["outcome"]["error_class"],
+        json!("answer_above_cap")
     );
 }
