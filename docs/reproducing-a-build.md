@@ -6,17 +6,20 @@ you that the file came from the source you can read. The only thing that tells y
 is building it yourself and getting the same bytes.
 
 These steps do that for the Linux x86_64 download. Follow them and you should end up
-with a binary whose SHA-256 matches the one in the table at the bottom of this page.
+with a binary whose SHA-256 matches the one in the table at the bottom of this page. The
+Windows x86_64 download is compared the same way by the workflow; the steps below are
+written for Linux because that is the one most people check.
 
 ## What is claimed, and what is not
 
 Claimed, and checked on every run of the `reproducible` workflow: two different machines,
-building the same commit in two different directories, produce the same
-`x86_64-unknown-linux-musl` binary, byte for byte.
+building the same commit in two different directories, produce the same binary, byte for
+byte, for `x86_64-unknown-linux-musl` and for `x86_64-pc-windows-msvc`.
 
-Not claimed: the other three downloads. The Windows and Arm binaries are not compared,
-because nothing here has compared them yet. When they are, this page will say so and the
-workflow will be what says it.
+Not claimed: the two Arm downloads. They are not compared, because nothing here has
+compared them yet. When they are, this page will say so and the workflow will be what
+says it. The claim is stated per download rather than as one sentence about the release,
+because a general sentence would cover two downloads nobody has checked.
 
 Also not claimed: that the archive you download is reproducible. The claim is about the
 binary inside it. The archives are made deterministically, with sorted entries and every
@@ -84,3 +87,4 @@ Open an issue with your `rustc --version`, your target, and the digest you got.
 | Release | What | SHA-256 of the binary |
 | --- | --- | --- |
 | v0.1.9 | `provaneo-recorder`, x86_64-unknown-linux-musl | filled in when v0.1.9 is published |
+| v0.1.9 | `provaneo-recorder.exe`, x86_64-pc-windows-msvc | filled in when v0.1.9 is published |
