@@ -38,8 +38,10 @@ provaneo-recorder gateway --config recorder.toml \
 Both are HTTP between two services, so the recorder becomes the address the caller sends
 to, forwards every byte, passes a streamed answer back frame by frame, and writes a
 receipt for each handover and each tool call. Which of the two a request is, it reads from
-the request; there is no flag to set. Measured at 1,000 calls a second: 0.43 ms added at
-the 99th percentile, 9 MB resident, nothing dropped.
+the request; there is no flag to set. Measured at 1,000 handovers a minute, which is the
+rate the tap's own figure uses: 1.15 ms added at the 99th percentile, 9 MB resident,
+nothing dropped. At 1,000 a second the added cost reads lower, 0.46 ms, because a higher
+rate batches the work more tightly; both are in docs/load.md with the method.
 
 Unlike the tap, a gateway CAN refuse a call, which is why it is the shape where enforced
 policy and `fail_closed` mean anything, and why `init` now asks about the shape. A tap

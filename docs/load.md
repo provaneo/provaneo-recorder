@@ -1,14 +1,27 @@
 # What it costs to run
 
-Measured on this repository's own load generator, on four cores of an Intel Xeon at
-2.10 GHz, with the recorder taking MCP traffic through the tap shape and the shipper
-delivering to a local collector at the same time.
+Two shapes are measured here, separately, because they cost different things. **The first
+three tables are the tap**, taking MCP traffic through a pipe. **The last two are the
+gateway**, taking A2A traffic over HTTP. Every table says which shape it measures, and a
+figure from one must never be quoted as the other's.
+
+Both were measured the same way: the same traffic twice, once straight to the server or
+agent and once through the recorder, with the difference between the two distributions
+taken as what the recorder added. A figure taken any other way is a figure about the
+machine.
+
+All of it on four cores of an Intel Xeon at 2.10 GHz.
+
+## The tap
+
+Measured on this repository's own load generator, with the recorder taking MCP traffic
+through the tap shape and the shipper delivering to a local collector at the same time.
 
 ```
 node examples/load.mjs target/release/provaneo-recorder recorder.toml 1000 300
 ```
 
-## A thousand actions a minute, for five minutes
+### Tap: a thousand actions a minute, for five minutes
 
 | | |
 | --- | --- |
@@ -24,7 +37,7 @@ and none of those grow with the number of actions recorded.
 The shipper is a separate process and peaked at 13 MB while delivering all 5,002 receipts
 in 51 batches.
 
-## A flood, to find the edge
+### Tap: a flood, to find the edge
 
 The same generator with no pause between calls reaches about 1,666 calls a second on this
 machine, which is well past anything a single agent produces.
@@ -47,6 +60,61 @@ because recording an action must never slow it down.
 
 An earlier version used an unbounded queue and reached 77 MB under the same flood. That is
 the fault this measurement existed to find.
+
+## The gateway
+
+Measured with the three-agent example's own generator, with the recorder in the gateway
+shape in front of a stand-in agent. A2A over HTTP, real requests with a 256-character part
+and a data part, no capture file.
+
+```
+COUNT=5000 RATE=17 examples/a2a-agents/measure.sh
+```
+
+### Gateway: a thousand handovers a minute, for five minutes
+
+This is the row to compare against the tap's first table, because it is the same rate.
+
+| | |
+| --- | --- |
+| Handovers | 5,000 at 1,000 a minute, over 294 seconds |
+| Straight to the agent | median 0.43 ms, p95 0.71 ms, p99 0.90 ms, slowest 8.68 ms |
+| Through the recorder | median 1.22 ms, p95 1.56 ms, p99 2.04 ms, slowest 6.13 ms |
+| Added round trip | median 0.79 ms, p95 0.85 ms, p99 1.15 ms |
+| Recorder resident memory | 9 MB at its highest |
+| Receipts written | 5,001, none dropped |
+| Spool growth | 6.8 MB, about 1.4 KB a receipt |
+
+A receipt for a handover is a little larger than one for a tool call, because it carries
+the task, the context and any task it refers to.
+
+### Gateway: a thousand handovers a second
+
+Twenty times the rate above. The added cost goes **down**, not up, for the same reason the
+tap's flood figures look better than its steady ones: at a higher rate the work is more
+tightly batched and the comparison's own baseline moves. It is the honest figure for that
+rate and it is not a better figure about the product, so quote it with its rate attached
+or not at all.
+
+| | |
+| --- | --- |
+| Handovers | 20,000 at 1,000 a second, over 20 seconds |
+| Straight to the agent | median 0.16 ms, p95 0.35 ms, p99 0.79 ms, slowest 14.69 ms |
+| Through the recorder | median 0.55 ms, p95 0.91 ms, p99 1.25 ms, slowest 6.25 ms |
+| Added round trip | median 0.39 ms, p95 0.56 ms, p99 0.46 ms |
+| Recorder resident memory | 9 MB at its highest |
+| Receipts written | 20,001, none dropped |
+
+The added p99 reads lower than the added p95 because these are differences between two
+distributions' percentiles, not percentiles of a difference. Both are reported rather than
+the flattering one alone.
+
+**Past that rate the writer is the limit, and it says so.** Fired without any pacing, the
+generator queued all 50,000 calls at once: every one was forwarded and answered, memory
+peaked at 25 MB, and 11,917 observations became receipts while 38,084 never reached the
+chain. The recorder printed exactly that, naming anchoring as the thing that would close
+the gap. The round-trip figures from that run are not quoted anywhere, because they
+measure the generator's own backlog rather than the recorder.
 
 ## What to size
 

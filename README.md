@@ -239,8 +239,8 @@ forwards every byte, passes a streamed answer back frame by frame, and writes a 
 for each handover and each tool call. Which of the two a request is, it reads from the
 request. Unlike the tap it *can* refuse a call, which is why it is the shape where
 enforced policy and `fail_closed` mean anything, and why `init` asks that question
-separately. Added round trip at 1,000 calls a second: 0.43 ms at the 99th percentile, 9 MB
-resident. See [docs/gateway.md](docs/gateway.md).
+separately. Added round trip at 1,000 handovers a minute, the same rate as the tap's
+figure above: 1.15 ms at the 99th percentile, 9 MB resident. See [docs/gateway.md](docs/gateway.md).
 
 ```
 provaneo-recorder gateway --config recorder.toml \
@@ -323,8 +323,10 @@ Working today: the MCP tap, the gateway for both live A2A handovers and MCP at a
 address, A2A from captures, policy evaluation, the signed hash chain, `verify`, `read`,
 and delivery to a collector. The tap, measured at 1,000 actions a minute for five minutes:
 11 MB resident, about 1 millisecond added to a tool call at the 99th percentile, nothing
-dropped. The gateway, measured at 1,000 calls a second on both protocols: 9 MB resident,
-0.43 ms added at the 99th percentile, nothing dropped.
+dropped. The gateway, at the same rate of 1,000 handovers a minute: 9 MB resident, 1.15 ms
+added at the 99th percentile, nothing dropped. At 1,000 a second it is 0.46 ms added, which
+is lower because a higher rate batches the work more tightly, so it is quoted with its
+rate or not at all.
 [docs/load.md](docs/load.md) and [docs/gateway.md](docs/gateway.md) have the methods.
 
 Not built yet: the sidecar and library shapes; gRPC, which is the third of A2A's three bindings;
