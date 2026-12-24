@@ -28,7 +28,7 @@ jobs:
           # is told to download, and the step that runs the published reader against a
           # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.8
+          ref: v0.1.10
           path: provaneo-receipt
 
       - name: Format
@@ -63,7 +63,7 @@ jobs:
           # is told to download, and the step that runs the published reader against a
           # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.8
+          ref: v0.1.10
           path: provaneo-receipt
       - uses: actions/setup-node@v4
         with:
