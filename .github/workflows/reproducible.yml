@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: provaneo/provaneo-receipt
-          ref: v0.1.11
+          ref: v0.1.12
           path: provaneo-receipt
 
       - name: A C library the binary can carry with it
