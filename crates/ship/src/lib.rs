@@ -86,7 +86,10 @@ pub struct Shipper<T: Transport> {
 
 impl<T: Transport> Shipper<T> {
     pub fn new(settings: Settings, spool: &Path, transport: T) -> Result<Self, String> {
-        let cursor = Cursor::load(&cursor_path(spool))?;
+        let mut cursor = Cursor::load(&cursor_path(spool))?;
+        if let Ok(text) = std::fs::read_to_string(spool) {
+            cursor.migrate(&text);
+        }
         Ok(Self {
             settings,
             spool: spool.to_path_buf(),
@@ -127,7 +130,7 @@ impl<T: Transport> Shipper<T> {
                         // Only now. A crash before this line costs a repeated batch; a
                         // cursor advanced before the answer would cost the evidence.
                         self.cursor
-                            .advance(batch.end_offset, batch.lines.len() as u64);
+                            .advance(batch.end_sequence, batch.lines.len() as u64);
                         self.cursor.save(&cursor_path(&self.spool))?;
                         pass.batches += 1;
                         pass.receipts += accepted as u64;
@@ -175,17 +178,22 @@ impl<T: Transport> Shipper<T> {
     fn next_batch(&self) -> Result<Batch, String> {
         let text = std::fs::read_to_string(&self.spool)
             .map_err(|e| format!("{}: {e}", self.spool.display()))?;
-        let mut offset = 0usize;
         let mut lines = Vec::new();
         let mut bytes = 0usize;
-        let mut end = self.cursor.offset;
+        let mut end = None;
+        let mut unreadable = 0usize;
 
         for line in text.lines() {
-            let width = line.len() + 1;
-            if offset < self.cursor.offset {
-                offset += width;
+            let Some(sequence) = cursor::sequence_of(line) else {
+                // A line that is not a receipt cannot be placed in the chain, so it is
+                // left where it is and counted rather than sent unordered.
+                unreadable += 1;
+                continue;
+            };
+            if !self.cursor.is_ahead(sequence) {
                 continue;
             }
+            let width = line.len() + 1;
             if !lines.is_empty()
                 && (lines.len() >= self.settings.batch_max_receipts
                     || bytes + width > self.settings.batch_max_bytes)
@@ -194,19 +202,30 @@ impl<T: Transport> Shipper<T> {
             }
             lines.push(line.to_string());
             bytes += width;
-            offset += width;
-            end = offset;
+            end = Some(sequence);
+        }
+        if unreadable > 0 {
+            eprintln!(
+                "provaneo-recorder: {unreadable} line{} in the spool {} not a receipt and {} \
+                 been left where {} are. Everything else is being shipped.",
+                if unreadable == 1 { "" } else { "s" },
+                if unreadable == 1 { "is" } else { "are" },
+                if unreadable == 1 { "has" } else { "have" },
+                if unreadable == 1 { "it is" } else { "they" }
+            );
         }
         Ok(Batch {
             lines,
-            end_offset: end,
+            end_sequence: end,
         })
     }
 }
 
 struct Batch {
     lines: Vec<String>,
-    end_offset: usize,
+    /// The sequence of the last receipt in the batch, which the cursor takes once the
+    /// far side has accepted it.
+    end_sequence: Option<u64>,
 }
 
 pub fn cursor_path(spool: &Path) -> PathBuf {
@@ -239,7 +258,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join("receipts.jsonl");
         let body: String = (0..lines)
-            .map(|i| format!("{{\"receipt_id\":\"r{i}\"}}\n"))
+            .map(|i| format!("{{\"receipt_id\":\"r{i}\",\"sequence\":{i}}}\n"))
             .collect();
         std::fs::write(&path, body).expect("spool");
         path
@@ -273,7 +292,7 @@ mod tests {
         }
         std::fs::write(&spool, {
             let mut text = std::fs::read_to_string(&spool).unwrap();
-            text.push_str("{\"receipt_id\":\"r4\"}\n");
+            text.push_str("{\"receipt_id\":\"r4\",\"sequence\":4}\n");
             text
         })
         .unwrap();
@@ -313,9 +332,9 @@ mod tests {
 
     #[test]
     fn a_batch_capped_by_bytes_still_delivers_every_receipt() {
-        // The cursor is a byte offset, and the batch it belongs to is cut short by the
-        // byte cap. If the offset ever ran past a line that was not in the batch, that
-        // receipt would be marked delivered and then skipped for ever. This asserts
+        // The batch is cut short by the byte cap. If the cursor ever ran past a line
+        // that was not in the batch, that receipt would be marked delivered and then
+        // skipped for ever. This asserts
         // against the transport's own record of what it was handed, not against the
         // count the shipper reports about itself.
         let spool = spool_with(10);
@@ -334,11 +353,10 @@ mod tests {
                 "receipt {i} out of order or missing: {line}"
             );
         }
-        let text = std::fs::read_to_string(&spool).expect("spool");
         assert_eq!(
-            shipper.cursor().offset,
-            text.len(),
-            "the cursor sits at the end, not past an unsent line"
+            shipper.cursor().last_sequence,
+            Some(9),
+            "the cursor names the last receipt sent, not one beyond it"
         );
     }
 
@@ -349,7 +367,56 @@ mod tests {
         let pass = shipper.ship(&mut |_| {}).unwrap();
         assert!(pass.refused);
         assert_eq!(pass.receipts, 0);
-        assert_eq!(shipper.cursor().offset, 0, "the cursor did not move");
+        assert_eq!(
+            shipper.cursor().last_sequence,
+            None,
+            "the cursor did not move"
+        );
+    }
+
+    #[test]
+    fn a_trimmed_spool_does_not_swallow_the_receipts_that_moved() {
+        // The overflow policy rewrites the spool from the front, so every remaining
+        // receipt changes its position in the file while keeping its place in the chain.
+        // A shipper that counted bytes read the new file at the old offset and reported
+        // an empty pass, and those receipts were never delivered.
+        let spool = spool_with(4);
+        let mut shipper = Shipper::new(settings("x"), &spool, Recording::accepting()).unwrap();
+        shipper.ship(&mut |_| {}).unwrap();
+
+        // Sequences 0 and 1 are dropped from the front and 4 and 5 are appended, which
+        // is what a trim looks like from the outside.
+        std::fs::write(
+            &spool,
+            "{\"receipt_id\":\"r2\",\"sequence\":2}\n\
+             {\"receipt_id\":\"r3\",\"sequence\":3}\n\
+             {\"receipt_id\":\"r4\",\"sequence\":4}\n\
+             {\"receipt_id\":\"r5\",\"sequence\":5}\n",
+        )
+        .unwrap();
+
+        let mut resumed = Shipper::new(settings("x"), &spool, Recording::accepting()).unwrap();
+        let pass = resumed.ship(&mut |_| {}).expect("a pass");
+        assert_eq!(pass.receipts, 2, "the two written since, and no more");
+        let sent = resumed.transport.seen();
+        assert_eq!(sent.len(), 2);
+        assert!(sent[0].contains("\"r4\""), "{sent:?}");
+        assert!(sent[1].contains("\"r5\""), "{sent:?}");
+    }
+
+    #[test]
+    fn a_line_that_is_not_a_receipt_is_left_where_it_is() {
+        let spool = spool_with(2);
+        std::fs::write(&spool, {
+            let mut text = std::fs::read_to_string(&spool).unwrap();
+            text.push_str("half a line, as a crash leaves one\n");
+            text
+        })
+        .unwrap();
+        let mut shipper = Shipper::new(settings("x"), &spool, Recording::accepting()).unwrap();
+        let pass = shipper.ship(&mut |_| {}).expect("a pass");
+        assert_eq!(pass.receipts, 2, "the two receipts, not the broken line");
+        assert_eq!(shipper.cursor().last_sequence, Some(1));
     }
 
     #[test]
