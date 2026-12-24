@@ -413,6 +413,17 @@ fn rules(receipt: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or("");
     let observed = policy.and_then(|p| p.get("mode")).and_then(Value::as_str) == Some("observed");
+    // The decision alone cannot say what happened to a call nobody evaluated. Refused and
+    // forwarded are both `not_evaluated`, and only the outcome's code tells them apart, so
+    // this view read the two the same way and told the reader of a refused call that
+    // nothing had been blocked. It had been: the gateway answered 413 and the server never
+    // saw it. Whoever reads this view is the person least able to catch that from the
+    // fields underneath, which is what made it worth a release of its own.
+    let code = receipt
+        .get("outcome")
+        .and_then(|o| o.get("code"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
     // `matched` holds the rule ids the bundle's author wrote, which is the first thing
     // anybody asks after a decision. It is a list, and may be empty.
     let matched: Vec<&str> = policy
@@ -430,6 +441,29 @@ fn rules(receipt: &Value) -> String {
         .and_then(|o| o.as_array())
         .map(|list| list.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
+
+    // Ahead of the decision, deliberately. The body was never read, so there was nothing
+    // to evaluate, and only the outcome's code says which way the call then went. Reading
+    // the decision first is what produced "nothing was blocked" for a call the gateway had
+    // refused with a 413. This view also reads receipts written by other software and by
+    // later versions, so the code decides here even where the decision disagrees with it.
+    // Both sentences lead with the body being too large, because that is the reason for
+    // everything else on the receipt and neither sentence used to say it.
+    match code {
+        "refused_body_above_cap" => {
+            return "This call was larger than the recorder reads, so your rules could not \
+                    be evaluated for it, and your settings say to refuse what cannot be \
+                    evaluated. The call was refused and never reached the server."
+                .to_string();
+        }
+        "forwarded_body_above_cap" => {
+            return "This call was larger than the recorder reads, so your rules could not \
+                    be evaluated for it, and your settings say to let through what cannot \
+                    be evaluated. The call went to the server and nothing was blocked."
+                .to_string();
+        }
+        _ => {}
+    }
 
     match decision {
         "allow" => match rule {
@@ -690,4 +724,151 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
         lines.push(line);
     }
     lines
+}
+
+#[cfg(test)]
+mod every_pair {
+    use super::rules;
+    use serde_json::json;
+
+    /// Did the call reach the server? This is the only question the sentence can get
+    /// wrong, and it is decided by three fields rather than by the decision alone: a
+    /// refusal in observed mode stops nothing, and a call too large to read is refused or
+    /// forwarded according to the fail mode, with the same decision either way.
+    /// The outcome's code reports what HAPPENED to the call; the decision reports what the
+    /// rules said about it. Where the two are both present the code wins, because a rule
+    /// cannot have been applied to a body nobody read. The recorder itself never writes
+    /// those pairs together, but this view reads receipts from other software too.
+    fn reached_the_server(decision: &str, observed: bool, code: &str) -> bool {
+        match code {
+            "refused_body_above_cap" => false,
+            "forwarded_body_above_cap" => true,
+            _ => !(decision == "deny" && !observed),
+        }
+    }
+
+    fn receipt(
+        decision: &str,
+        reason: &str,
+        mode: &str,
+        code: &str,
+        status: &str,
+    ) -> serde_json::Value {
+        json!({
+            "policy": {
+                "decision": decision,
+                "reason": reason,
+                "mode": mode,
+                "matched": ["rules.a-named-rule"],
+                "obligations": ["a condition"],
+            },
+            "outcome": { "status": status, "code": code },
+        })
+    }
+
+    /// Every combination the recorder can write, and one question asked of each: does the
+    /// sentence agree with the receipt about whether the call was stopped? A reader of
+    /// this view cannot check the fields underneath, so a sentence that contradicts them
+    /// is worse than no sentence.
+    #[test]
+    fn no_sentence_contradicts_its_own_receipt() {
+        let decisions = [
+            "allow",
+            "allow_with_obligations",
+            "deny",
+            "not_evaluated",
+            "an_unknown_decision",
+        ];
+        let reasons = [
+            "",
+            "no_bundle_configured",
+            "not_a_protocol_action",
+            "bundle_unreadable",
+            "the body was larger than this gateway reads, so no rule saw it",
+        ];
+        let modes = ["enforced", "observed"];
+        let codes = [
+            "",
+            "refused_body_above_cap",
+            "forwarded_body_above_cap",
+            "upstream_error",
+        ];
+        let statuses = ["succeeded", "failed", "unknown"];
+
+        let stopped_words = ["was refused", "never reached", "refused before it reached"];
+        let went_words = [
+            "nothing was blocked",
+            "nothing was stopped",
+            "went to the server",
+            "the call went ahead",
+        ];
+
+        let mut checked = 0;
+        for decision in decisions {
+            for reason in reasons {
+                for mode in modes {
+                    for code in codes {
+                        for status in statuses {
+                            let said = rules(&receipt(decision, reason, mode, code, status));
+                            let reached = reached_the_server(decision, mode == "observed", code);
+                            for word in stopped_words {
+                                assert!(
+                                    !(reached && said.contains(word)),
+                                    "the call reached the server and the sentence says \
+                                     {word:?}: decision {decision}, reason {reason:?}, \
+                                     mode {mode}, code {code:?}, status {status}\n{said}"
+                                );
+                            }
+                            for word in went_words {
+                                assert!(
+                                    !(!reached && said.contains(word)),
+                                    "the call was stopped and the sentence says {word:?}: \
+                                     decision {decision}, reason {reason:?}, mode {mode}, \
+                                     code {code:?}, status {status}\n{said}"
+                                );
+                            }
+                            assert!(
+                                said.ends_with('.'),
+                                "a sentence ends in a full stop: {said}"
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 600, "every combination was asked");
+    }
+
+    /// The two sentences this release exists for, in full, because the fault was not that
+    /// a word was missing but that the whole sentence was the wrong way round.
+    #[test]
+    fn a_call_too_large_to_read_says_which_way_it_went() {
+        let refused = rules(&receipt(
+            "not_evaluated",
+            "the body was larger than this gateway reads, so no rule saw it",
+            "enforced",
+            "refused_body_above_cap",
+            "failed",
+        ));
+        assert!(
+            refused.contains("larger than the recorder reads")
+                && refused.contains("refused and never reached the server"),
+            "{refused}"
+        );
+        assert!(!refused.contains("nothing was blocked"), "{refused}");
+
+        let forwarded = rules(&receipt(
+            "not_evaluated",
+            "the body was larger than this gateway reads, so no rule saw it",
+            "enforced",
+            "forwarded_body_above_cap",
+            "unknown",
+        ));
+        assert!(
+            forwarded.contains("larger than the recorder reads")
+                && forwarded.contains("went to the server and nothing was blocked"),
+            "{forwarded}"
+        );
+    }
 }

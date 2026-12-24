@@ -1,7 +1,7 @@
 name: reproducible
 
 # Does the same commit give the same binary on two different machines, in two different
-# directories? That is the only question here, and as of v0.1.10 the measured answer is NO:
+# directories? That is the only question here, and as of v0.1.11 the measured answer is NO:
 # run 51629049695 found both pairs different, and remapping every machine path away still
 # leaves two binaries 32 bytes apart. So nothing published claims reproducibility, and this
 # workflow exists to find the cause rather than to prove a result. docs/reproducing-a-build.md
@@ -42,7 +42,7 @@ on:
     inputs:
       tag:
         description: >-
-          A published tag, such as v0.1.10. Given one, the rebuild is compared against the
+          A published tag, such as v0.1.11. Given one, the rebuild is compared against the
           binary inside that release's own archive rather than only against the other
           rebuild, which is the only comparison that can prove what a page would claim.
         required: false

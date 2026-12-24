@@ -36,6 +36,24 @@ unchanged, so your application does not change. `verify` checks a receipt using 
 published reader's own code, so the answer you get is the answer anybody else gets. The
 README walks the whole thing with real output.
 
+## What is new in 0.1.11
+
+**`read` said a refused call had not been blocked.** `read` is the view for somebody who
+is not an engineer, and for a call too large to read that your settings refused, it said
+your rules were not evaluated so nothing was blocked. The call had been blocked: it was
+refused with a 413 and the server never saw it. The receipt itself was right in both
+directions and still is, and so was `verify`; it was the sentence that contradicted it,
+which is worse in that view than in any other, because the reader cannot check the fields
+underneath. Both sentences now lead with the body being too large to read, which is the
+reason for everything else on the receipt, and then say which way the call went.
+
+Behind it, the sentence is no longer worked out from the decision alone. A refused call
+and a forwarded one carry the same decision, and only the outcome tells them apart. Every
+combination of decision, outcome, mode and code the recorder can write is now checked
+against one question: does the sentence agree with the receipt about whether the call was
+stopped. That is 600 combinations, and the check also found a second pair that would have
+read the wrong way round.
+
 ## What is new in 0.1.10
 
 **This release carries everything that was meant to go out as 0.1.9, which was never

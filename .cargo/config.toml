@@ -8,7 +8,7 @@
 # inside the remapped workspace path, so two runners agree for a reason that does not hold
 # for anybody building on their own machine in a directory of their own.
 #
-# NO CLAIM IS MADE as of 0.1.10. Measured on 24 December 2026: the build directory is one
+# NO CLAIM IS MADE as of 0.1.11. Measured on 24 December 2026: the build directory is one
 # cause and the record format's own source path is another, since it is a path dependency
 # outside the workspace and its panic locations carry its absolute path into the binary.
 # Removing every machine path from the output still leaves two builds 32 bytes apart, with

@@ -11,8 +11,8 @@ Download the archive for your machine from the releases page, unpack it, and run
 binary. It needs nothing installed.
 
 ```
-tar -xzf provaneo-recorder-v0.1.10-linux-x86_64.tar.gz
-cd provaneo-recorder-v0.1.10-linux-x86_64
+tar -xzf provaneo-recorder-v0.1.11-linux-x86_64.tar.gz
+cd provaneo-recorder-v0.1.11-linux-x86_64
 ./provaneo-recorder --version
 ```
 
@@ -41,7 +41,7 @@ through setup, recording and checking. No app was involved in that run, and this
 own archive is built the same way on a machine of the same kind.
 
 **There is no Mac archive in this release.** GitHub gave this organisation an Intel Mac
-when v0.1.4 was built and then refused one twice, so 0.1.10 carries Linux and Windows only
+when v0.1.4 was built and then refused one twice, so 0.1.11 carries Linux and Windows only
 rather than waiting for a machine nobody will promise. On a Mac, either build from source
 as in section 2, which takes one command and works on both chips, or take the last release
 that did carry Mac archives,
