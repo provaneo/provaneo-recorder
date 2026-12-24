@@ -134,3 +134,18 @@ visible gap. An observation dropped at the queue never reached the chain at all,
 holds no sequence number and the chain cannot show it. Both are counted and reported when
 the session ends. The second case is one of the reasons the format anchors batches to a
 transparency log: the anchor is what makes a missing tail visible from outside.
+
+## Anchoring
+
+None of the figures above move when anchoring is switched on, and that is a matter of
+where the command sits rather than of how fast it is. `provaneo-recorder anchor` is a
+separate command. It reads the spool after the fact, sends a root and a range to the
+witness, and writes its own files beside the spool. It is never between a call and its
+answer, and the recording process does not know whether it has run. A tenant who turns
+anchoring on and a tenant who leaves it off are running the same write path.
+
+What the anchoring run itself costs is a different question, and it is not measured here
+yet. It is a batch that hashes receipts already on disk and makes one request, so it is
+bounded by the batch size rather than by the traffic, but a figure belongs in this
+document with the same shape of table as the two above it, and there is no such figure
+yet.

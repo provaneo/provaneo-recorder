@@ -26,6 +26,48 @@ pub struct Config {
     pub ship: Option<ShipSection>,
     #[serde(default)]
     pub principal: PrincipalSection,
+    /// Absent means nothing is anchored, and nothing at all leaves this machine. Present
+    /// means a root and a sequence range are sent to the witness named here, and nothing
+    /// else: see `AnchorSection`.
+    #[serde(default)]
+    pub anchor: Option<AnchorSection>,
+}
+
+/// What a tenant has to decide before a single byte leaves the machine for a witness.
+///
+/// A receipt signed by the tenant's own key cannot speak against the holder of that key.
+/// Anchoring is how that gap is closed: the digests of a batch are hashed into a Merkle
+/// tree and the root is countersigned by a party the tenant does not control. The five
+/// values that leave are the log name, the root, the number of leaves and the two
+/// sequence numbers the batch covers. No receipt, no tool, no argument, no person.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnchorSection {
+    /// The witness, as a URL. There is no default, because a default would be a default
+    /// to sending something somewhere.
+    pub witness: String,
+    /// The name this history is anchored under, and the only tenant-chosen string the
+    /// witness ever sees. It need not be the customer's name, and should not be.
+    pub log: String,
+    /// A file holding the bearer token, read before every attempt, so a rotated token
+    /// needs no restart.
+    #[serde(default)]
+    pub token_file: Option<PathBuf>,
+    /// Do not anchor a batch smaller than this.
+    #[serde(default = "default_min_batch")]
+    pub min_receipts: usize,
+    #[serde(default = "default_max_batch")]
+    pub max_receipts: usize,
+    #[serde(default = "default_timeout")]
+    pub timeout_ms: u64,
+}
+
+fn default_min_batch() -> usize {
+    1
+}
+
+fn default_max_batch() -> usize {
+    1000
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

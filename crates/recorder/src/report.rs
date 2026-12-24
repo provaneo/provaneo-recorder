@@ -6,7 +6,9 @@
 use receipt_core::verify;
 
 const NAME: usize = 13;
-const VERDICT: usize = 16;
+// One wider than the longest verdict, so the opening bracket of the first note never
+// touches the verdict. `not yet anchored` is exactly 16 characters and used to collide.
+const VERDICT: usize = 17;
 const WIDTH: usize = 86;
 
 /// Names what was checked, in the order a reader cares about, and then says plainly what

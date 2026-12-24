@@ -41,6 +41,11 @@ Ready. In .:
   trust-root.json      the public half. Hand this to anybody checking a receipt
 
 Receipts will say the agent acted for your-username.
+
+Put the recorder in front of the tool server your agent calls:
+  provaneo-recorder tap --config recorder.toml -- <your server command>
+Then read the receipt it wrote:
+  provaneo-recorder verify
 ```
 
 Two choices have no default anywhere in this product, because both decide what happens
@@ -84,9 +89,9 @@ Claude Desktop, Claude Code, VS Code and Cursor, and says how to undo the change
 **4. Run your agent as you normally would.** Each recorded tool call prints one line:
 
 ```
-provaneo-recorder: configuration receipt 01MAHPZ7QHG0Y1Z16EQDCCFZAJ at sequence 0
-provaneo-recorder: receipt 01MAHPZ7VT9WCN2ETMMSDH9V0V sequence 1 sha256:89d18257e75ff0fab1d66f5fa5fb3e60774a15657076ae37e42cb5f52ac48eb1
-provaneo-recorder: 2 receipts written, 0 dropped, head sha256:89d18257e75ff0fab1d66f5fa5fb3e60774a15657076ae37e42cb5f52ac48eb1
+provaneo-recorder: configuration receipt 01MAKQH5Y1SBBAZ31N4GPYBYZP at sequence 0
+provaneo-recorder: receipt 01MAKQH5YSBBP9QMMB1NFKTXN3 sequence 1 sha256:ab46a0c39e2d4ecb65e4581143688f619a688f46ee60e7f44a9f3ed5e863e2e4
+provaneo-recorder: 2 receipts written, 0 dropped, head sha256:ab46a0c39e2d4ecb65e4581143688f619a688f46ee60e7f44a9f3ed5e863e2e4
 ```
 
 **5. Check what it wrote.**
@@ -96,14 +101,16 @@ provaneo-recorder verify
 ```
 
 ```
-receipt_id   01MAHPZ7VT9WCN2ETMMSDH9V0V
-digest       sha256:89d18257e75ff0fab1d66f5fa5fb3e60774a15657076ae37e42cb5f52ac48eb1
-canonical    ok              (jcs/rfc8785, 1,140 bytes)
-signature    valid           (ecdsa-p256-sha256, key acme/2026-12,
-                              epoch valid 2026-12-01 to 2027-01-01)
-chain        contiguous      (2 receipts, sequence 0 to 1,
-                              the segment starts at the genesis digest)
-inclusion    not yet anchored(the receipt carries no anchor member)
+receipt_id   01MAKQH5YSBBP9QMMB1NFKTXN3
+digest       sha256:ab46a0c39e2d4ecb65e4581143688f619a688f46ee60e7f44a9f3ed5e863e2e4
+canonical    ok               (jcs/rfc8785, 980 bytes)
+signature    valid            (ecdsa-p256-sha256, key acme/2026-12,
+                               epoch valid 2026-12-01 to 2027-12-01)
+chain        contiguous       (2 receipts, sequence 0 to 1,
+                               the segment starts at the genesis digest)
+inclusion    not yet anchored (the receipt carries no anchor member,
+                               until a receipt is anchored, nothing here would show a
+                               change made by whoever holds the signing key)
 
 This output states what was checked. It is not a statement that the
 recorded action was correct, permitted or compliant.
@@ -203,7 +210,15 @@ over the receipts shows the records have not been changed since they were signed
 not show that party is honest, and nothing here claims it does. If you want a recipient to
 be able to satisfy themselves independently, publish your trust root at an address of your
 own, so they fetch it from you rather than taking it from whoever sent them the receipt.
-Anchoring a chain publicly, which closes the remaining gap, is not built yet.
+
+The larger gap is you. A signature is a question about a key, and you hold the key, so you
+can change a receipt, sign it again, fix every link after it and sign those too, and all
+three of those checks still pass. `anchor` is what closes that: a hash of each batch is
+countersigned by a witness that keeps its own key and will not countersign a second
+version of the same stretch of history. After that, a record you change stops matching a
+root somebody else signed before you changed it. It is off until you turn it on, and
+`validate` says, either way, whether anything leaves this machine.
+See [docs/anchoring.md](docs/anchoring.md).
 
 The key window `init` writes runs from the start of the month the key was made in to a year
 later. The check requires a receipt to have been issued inside the window of the key that
@@ -275,7 +290,7 @@ the same words a reader checking your chain will use, and the reader sees the sa
 instead traffic arrives faster than the recorder can sign and write it, the observation is
 dropped before it ever becomes a receipt, so there is no sequence number and the chain
 cannot show it at all. The recorder says so in plain words when it happens, and this is the
-case that anchoring exists to close. Anchoring is not built yet.
+case that anchoring exists to close. See [docs/anchoring.md](docs/anchoring.md).
 
 Which end gets dropped when the spool fills is your choice, not ours, and the summary says
 so by naming the option you picked. That distinction matters the first time somebody has to
@@ -316,6 +331,7 @@ nor approve of them. See [docs/policy.md](docs/policy.md).
 | [docs/a2a.md](docs/a2a.md) | What is recorded from A2A exchanges |
 | [docs/gateway.md](docs/gateway.md) | Recording handovers and web-address tools, live |
 | [docs/policy.md](docs/policy.md) | Policy bundles and what a decision records |
+| [docs/anchoring.md](docs/anchoring.md) | Having a witness countersign your records, so a later change shows |
 | [docs/shipping.md](docs/shipping.md) | Sending receipts to a collector |
 | [docs/load.md](docs/load.md) | What it costs under load, and how that was measured |
 
@@ -323,17 +339,20 @@ nor approve of them. See [docs/policy.md](docs/policy.md).
 
 Working today: the MCP tap, the gateway for both live A2A handovers and MCP at a web
 address, A2A from captures, policy evaluation, the signed hash chain, `verify`, `read`,
-and delivery to a collector. The tap, measured at 1,000 actions a minute for five minutes:
-11 MB resident, about 1 millisecond added to a tool call at the 99th percentile, nothing
-dropped. The gateway, at the same rate of 1,000 handovers a minute: 9 MB resident, 1.15 ms
+anchoring to a witness, and delivery to a collector. The tap, measured at 1,000 actions a
+minute for five minutes: 11 MB resident, about 1 millisecond added to a tool call at the
+99th percentile, nothing dropped. The gateway, at the same rate of 1,000 handovers a minute: 9 MB resident, 1.15 ms
 added at the 99th percentile, nothing dropped. At 1,000 a second it is 0.46 ms added, which
 is lower because a higher rate batches the work more tightly, so it is quoted with its
 rate or not at all.
 [docs/load.md](docs/load.md) and [docs/gateway.md](docs/gateway.md) have the methods.
 
-Not built yet: the sidecar and library shapes; gRPC, which is the third of A2A's three bindings;
-public anchoring of a chain, which is why `inclusion` reads `not yet anchored`; and
-workload identity. Nothing above claims otherwise, and nothing here is a promise about a
+Not built yet: the sidecar and library shapes; gRPC, which is the third of A2A's three
+bindings; mirroring a checkpoint to a public transparency log, which is what would replace
+trusting the witness with a proof; and workload identity. Anchoring is off until you
+configure it, and until a batch is anchored `inclusion` reads `not yet anchored`, which is
+the reader saying that every other check on that record is a question about the key that
+signed it. Nothing above claims otherwise, and nothing here is a promise about a
 date.
 
 ## Licence

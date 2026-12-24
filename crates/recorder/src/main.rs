@@ -128,6 +128,22 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Have a witness countersign the receipts written so far, so that a later change to
+    /// them shows.
+    ///
+    /// Every other check the recorder can offer is a question about the tenant's own
+    /// signing key, and the holder of that key can rewrite the spool and sign it again.
+    /// This sends a hash of a batch of receipts, and where the batch sits in the
+    /// sequence, to a witness that keeps its own key and will not sign a second, different
+    /// history for a range it has already covered. Nothing else leaves: no receipt, no
+    /// tool name, no argument, nobody's name.
+    Anchor {
+        #[arg(long, default_value = "recorder.toml")]
+        config: PathBuf,
+        /// Print exactly what would be sent, and send nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Move spooled receipts to the ingest endpoint the configuration names.
     Ship {
         #[arg(long)]
@@ -227,12 +243,17 @@ enum Command {
 /// the published reader. Exit 2 is kept for a tool that could not do its job at all.
 const CHECK_FAILED: &str = "the receipt did not pass every check";
 
+/// A witness that refuses a batch has answered the question it was asked, so this is a
+/// finding and exits 1 beside the other findings. Exit 2 stays for a tool that could not
+/// do its job: an unreachable witness, an unreadable spool, a missing token.
+const WITNESS_REFUSED: &str = "the witness did not countersign this batch";
+
 fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("provaneo-recorder: {message}");
-            if message == CHECK_FAILED {
+            if message == CHECK_FAILED || message == WITNESS_REFUSED {
                 std::process::ExitCode::from(1)
             } else {
                 std::process::ExitCode::from(2)
@@ -270,6 +291,26 @@ fn run() -> Result<(), String> {
             println!("  key          {}", config.key_id());
             println!("  spool        {}", config.spool.path.display());
             println!("  estate       {}", config.recorder.estate);
+            // Said either way. Whether anything leaves this machine is the decision an
+            // operator is most likely to be asked about, so it is not left to be inferred
+            // from the absence of a line.
+            match (&config.ship, &config.anchor) {
+                (None, None) => {
+                    println!("  leaves       nothing. Receipts stay here, and nothing is anchored")
+                }
+                (Some(ship), None) => println!("  leaves       receipts, to {}", ship.endpoint),
+                (None, Some(anchor)) => println!(
+                    "  leaves       a hash of each batch, to {} as log {}",
+                    anchor.witness, anchor.log
+                ),
+                (Some(ship), Some(anchor)) => {
+                    println!("  leaves       receipts, to {}", ship.endpoint);
+                    println!(
+                        "               a hash of each batch, to {} as log {}",
+                        anchor.witness, anchor.log
+                    );
+                }
+            }
             Ok(())
         }
         Command::Keygen { out } => {
@@ -356,6 +397,7 @@ fn run() -> Result<(), String> {
             quiet,
             upstream,
         } => tap(Config::load(&config)?, dry_run, quiet, upstream),
+        Command::Anchor { config, dry_run } => anchor(Config::load(&config)?, dry_run),
         Command::Ship { config, follow } => ship(Config::load(&config)?, follow),
         Command::Policy {
             bundle,
@@ -1509,6 +1551,136 @@ fn ship(config: Config, follow: bool) -> Result<(), String> {
             return Ok(());
         }
         std::thread::sleep(interval);
+    }
+}
+
+/// Anchoring, with everything that leaves printed before it leaves.
+fn anchor(config: Config, dry_run: bool) -> Result<(), String> {
+    let settings = config.anchor.clone().ok_or(
+        "this configuration has no [anchor] section, so nothing is anchored and nothing          leaves this machine. Until a batch is witnessed, every check on these receipts is          a question about the key that signed them, and the holder of that key can answer          it either way. Add an [anchor] section to close that.",
+    )?;
+
+    let dir = recorder_anchor::folder(&config.spool.path);
+    let state_path = dir.join("state.json");
+    let mut state = recorder_anchor::State::load(&state_path, &settings.log)?;
+
+    let waiting = recorder_anchor::unanchored(&config.spool.path, state.anchored_to)?;
+    let batch = match recorder_anchor::next_batch(&waiting, &settings, state.anchored_to) {
+        Ok(batch) => batch,
+        Err(reason) => {
+            eprintln!("provaneo-recorder: {reason}.");
+            return Ok(());
+        }
+    };
+    let request = batch.request(&settings.log);
+
+    eprintln!(
+        "provaneo-recorder: {} receipt{} to anchor, sequence {} to {}.",
+        batch.receipts.len(),
+        plural(batch.receipts.len() as u64),
+        batch.sequence_from,
+        batch.sequence_to
+    );
+    eprintln!();
+    eprintln!(
+        "This is everything that would be sent to {}:",
+        settings.witness
+    );
+    eprintln!();
+    eprintln!(
+        "{}",
+        serde_json::to_string_pretty(&request).expect("a request serialises")
+    );
+    eprintln!();
+    eprintln!(
+        "The root is a hash of the {} receipts in the batch. No receipt, no tool name, no \
+         argument and nobody's name is in that request, and there is no code in this \
+         command that reads one.",
+        batch.receipts.len()
+    );
+
+    if dry_run {
+        eprintln!();
+        eprintln!("Nothing was sent: this was a dry run.");
+        return Ok(());
+    }
+
+    let token = recorder_anchor::witness::token(settings.token_file.as_deref())?;
+    let outcome = recorder_anchor::witness::Submit::submit(
+        &recorder_anchor::witness::Http {
+            timeout_ms: settings.timeout_ms,
+        },
+        &settings.witness,
+        token.as_deref(),
+        &request,
+    );
+
+    match outcome {
+        recorder_anchor::witness::Outcome::Witnessed { checkpoint, repeat } => {
+            let written =
+                recorder_anchor::apply(&config.spool.path, &mut state, &batch, &checkpoint)?;
+            eprintln!();
+            if repeat {
+                eprintln!(
+                    "The witness already held this batch, from an earlier attempt that did \
+                     not get its answer back."
+                );
+            }
+            eprintln!(
+                "Witnessed as {} at {}, signed by {}.",
+                checkpoint.checkpoint_id, checkpoint.timestamp, checkpoint.signature.key_id
+            );
+            eprintln!();
+            eprintln!("  checkpoint  {}", written.checkpoint_path.display());
+            eprintln!("  receipts    {}", written.receipts_path.display());
+            eprintln!();
+            eprintln!(
+                "Those receipts now carry an anchor. Change one of them and it stops \
+                 matching the root the witness signed, whoever holds the signing key."
+            );
+            Ok(())
+        }
+        recorder_anchor::witness::Outcome::Conflict {
+            message,
+            held,
+            body,
+        } => {
+            eprintln!();
+            eprintln!("The witness refused this batch: {message}.");
+            if let Some(held) = held {
+                eprintln!();
+                eprintln!("  witnessed  {} as {}", held.root, held.checkpoint_id);
+                eprintln!("             at {}", held.timestamp);
+                eprintln!("  offered    {}", batch.root);
+                eprintln!();
+                eprintln!(
+                    "A receipt in sequence {} to {} is not the one that was anchored. Nothing \
+                     here says which, or who changed it: check each receipt against {} with \
+                     `provaneo-recorder verify`.",
+                    held.sequence_from, held.sequence_to, held.checkpoint_id
+                );
+            } else if let Some(expected) =
+                body.get("expected_sequence_from").and_then(|v| v.as_i64())
+            {
+                eprintln!();
+                eprintln!(
+                    "The witness covers this history up to sequence {}, and a batch has to \
+                     start at {}. The anchor state in {} disagrees with what the witness \
+                     holds, which happens when a spool is restored from a copy.",
+                    expected - 1,
+                    expected,
+                    state_path.display()
+                );
+            }
+            Err(WITNESS_REFUSED.into())
+        }
+        recorder_anchor::witness::Outcome::Refused(reason) => {
+            Err(format!("the witness refused: {reason}"))
+        }
+        recorder_anchor::witness::Outcome::Retry(reason) => Err(format!(
+            "the witness could not be reached: {reason}. Nothing was recorded as anchored, \
+             so running this again sends the same batch."
+        )),
     }
 }
 

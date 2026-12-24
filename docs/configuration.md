@@ -111,6 +111,30 @@ looks like one. The format has a separate `email_hash` field for exactly this re
 keyed hash rather than an address, because a bare hash of a short address can be guessed
 back. The recorder does not write `email_hash` yet.
 
+## `[anchor]`
+
+Absent means nothing is anchored and nothing at all leaves this machine. Present means a
+hash of each batch of receipts, and where that batch sits in the sequence, goes to the
+witness named here. `validate` prints which of the two is true, either way, rather than
+leaving it to be inferred from a missing section.
+
+| Key | |
+| --- | --- |
+| `witness` | The witness, as a URL. No default: a default here would be a default to sending something somewhere. |
+| `log` | The name this history is anchored under, and the only string you choose that the witness ever sees. It need not be your company's name, and should not be. |
+| `token_file` | A file holding the bearer token, on its own line. Read before every attempt, so a rotated token needs no restart. |
+| `min_receipts` | The smallest batch worth anchoring. Default 1. |
+| `max_receipts` | The largest batch sent at once. Default 1,000. |
+| `timeout_ms` | Default 10,000. |
+
+What leaves is five values: the log name, a 32-byte root, the number of leaves and the two
+sequence numbers. No receipt, no tool name, no argument, nobody's name.
+`provaneo-recorder anchor --dry-run` prints the request and sends nothing.
+
+Why it matters is in [anchoring.md](anchoring.md), in one sentence: every other check on a
+receipt is a question about the key that signed it, and the holder of that key can answer
+it either way.
+
 ## Example
 
 ```toml
@@ -136,4 +160,11 @@ overflow = "stop"
 
 [principal]
 type = "system"
+
+# Leave this section out and nothing leaves the machine.
+[anchor]
+witness = "https://witness.provaneo.com"
+log = "example-files"
+token_file = "run/keys/witness.token"
+min_receipts = 1
 ```

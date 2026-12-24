@@ -18,6 +18,41 @@ unchanged, so your application does not change. `verify` checks a receipt using 
 published reader's own code, so the answer you get is the answer anybody else gets. The
 README walks the whole thing with real output.
 
+## What is new in 0.1.5
+
+**The check your own key cannot pass.** Every check this product could offer until now was
+a question about the key that signs your receipts, and you hold that key. Given it, an
+operator can change a receipt, sign it again, recompute every link after it and sign the
+rest, and the canonical form, the signature and the chain all still pass, because the key
+answered all three.
+
+`provaneo-recorder anchor` closes that. It hashes a batch of receipts into one root and
+sends the root to a witness that keeps its own key, stamps it with its own clock, publishes
+it where anyone can read it, and refuses to sign a second, different root for a stretch of
+history it has already covered. After that, a record you change stops matching a root
+somebody else signed before you changed it.
+
+**Five values leave the machine, and the command prints them first.** The log name, the
+root, the number of receipts and the two sequence numbers the batch covers. No receipt, no
+tool name, no argument, no path, nobody's name. `--dry-run` prints the request and sends
+nothing, and there is no code in that command that reads a receipt's content.
+
+**It is off until you turn it on.** Without an `[anchor]` section in `recorder.toml`
+nothing is anchored and nothing leaves the machine, and `validate` now says which of the
+two is true either way rather than leaving it to be inferred. Anchoring adds files beside
+the spool and never rewrites a line of it, so it costs the recording path nothing.
+
+**What it still does not cover**, and this is said in full in `docs/anchoring.md`: a change
+made between a receipt being written and its batch being anchored leaves nothing behind,
+and anchoring bounds that window rather than removing it; a stretch nobody anchored says
+nothing; and a witness establishes that a root was shown to a party you do not control, not
+that it was shown to the world. A public transparency log would replace that trust with a
+proof and is the next step on this.
+
+Checking an anchored receipt needs the reader from
+[provaneo-receipt](https://github.com/provaneo/provaneo-receipt), which gained
+`provaneo checkpoints` for comparing two checkpoints over one stretch of history.
+
 ## What is new in 0.1.4
 
 **Why there is no 0.1.3.** The tag exists and nothing was ever published under it. Its

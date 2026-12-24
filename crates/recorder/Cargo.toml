@@ -15,6 +15,7 @@ path = "src/main.rs"
 recorder-core = { path = "../recorder-core" }
 recorder-policy = { path = "../policy" }
 recorder-ship = { path = "../ship" }
+recorder-anchor = { path = "../anchor" }
 recorder-gateway = { path = "../gateway" }
 hyper = { version = "1", default-features = false }
 receipt-core.workspace = true

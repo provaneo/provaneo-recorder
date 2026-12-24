@@ -1,0 +1,19 @@
+[package]
+name = "recorder-anchor"
+description = "Anchors spooled receipts: a Merkle root over a batch, countersigned by a witness the key holder does not control."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+recorder-core = { path = "../recorder-core" }
+receipt-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq = "3"
+
+[dev-dependencies]
+p256 = { workspace = true, features = ["ecdsa"] }
+base64.workspace = true
