@@ -75,7 +75,7 @@ not checked against anything, and leaving it out records that nobody was named.
 | --- | --- |
 | Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
 | Claude Code | `.mcp.json` in the project folder (tested on Windows) |
-| VS Code | `.vscode/mcp.json` in the workspace, or the `mcp.json` in your user profile |
+| VS Code | `.vscode/mcp.json` in the workspace, or the `mcp.json` in your user profile (tested on Windows) |
 | Cursor | `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every project |
 
 Two notes on that table, because the detail bites.
@@ -86,12 +86,17 @@ which one the file already has. Whichever it is, the `command` and `args` inside
 work the same way. Claude Desktop's file may have no `mcpServers` key at all; where it does
 not, add it as a new top-level key rather than looking for it.
 
-**One of these has been tested by us, and three have not.** Claude Code on Windows was run
+**Two of these have been tested by us, and two have not.** Claude Code on Windows was run
 end to end against `.mcp.json` exactly as described here, with full paths: it listed the
-tools, called one, and the receipt for that call checks out. Claude Desktop, VS Code and
-Cursor have not been tried end to end, and their paths here are what each app's own
-documentation gives. The change is the same in all four. If one of them does something
-different,
+tools, called one, and the receipt for that call checks out. VS Code on Windows was run the
+same way against `.vscode/mcp.json`, with the `servers` key and full paths: the recorder
+started, the receipt it writes at startup checks out, and a tool call made from the
+editor's own chat was recorded and checks out too. One honest note on that receipt, because
+it is the kind of thing this product exists to be careful about: the agent it names is what
+the client calls itself, so it shows a client identifying as VS Code's agent host, not an
+independent proof of which program ran. Claude Desktop and Cursor have not been tried, and
+their paths here are what each app's own documentation gives. The change is the same in all
+four. If one of them does something different,
 [tell us](https://github.com/provaneo/provaneo-recorder/issues) and this page gets fixed.
 
 ## Any other app
