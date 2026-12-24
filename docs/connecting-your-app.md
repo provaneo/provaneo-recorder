@@ -75,7 +75,7 @@ not checked against anything, and leaving it out records that nobody was named.
 | --- | --- |
 | Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
 | Claude Code | `.mcp.json` in the project folder (tested on Windows) |
-| VS Code | `.vscode/mcp.json` in the workspace, or the `mcp.json` in your user profile (started on Windows) |
+| VS Code | `.vscode/mcp.json` in the workspace, or the `mcp.json` in your user profile |
 | Cursor | `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every project |
 
 Two notes on that table, because the detail bites.
@@ -83,18 +83,15 @@ Two notes on that table, because the detail bites.
 The top-level key is not the same everywhere. Most apps use `mcpServers`. VS Code's own
 format uses `servers` instead, so do not paste an entry between the two without checking
 which one the file already has. Whichever it is, the `command` and `args` inside the entry
-work the same way. Claude Desktop's file may have no `mcpServers` key at all, as it did on
-the machine we tested: add it as a new top-level key rather than looking for it.
+work the same way. Claude Desktop's file may have no `mcpServers` key at all; where it does
+not, add it as a new top-level key rather than looking for it.
 
-**What we have actually run, and what we have not.** Claude Code on Windows was run end to
-end against `.mcp.json` exactly as described here, with full paths: it listed the tools,
-called one, and the receipt for that call checks out. VS Code on Windows got as far as
-starting: `.vscode/mcp.json` with the `servers` key and full paths, the handshake
-completed, the entry showed as running, and the receipt written at startup passes
-`verify`. A tool call from VS Code's own chat has not been tried, so this page does not
-claim it works end to end there. Claude Desktop and Cursor have not been tried at all, and
-their paths here are what each app's own documentation gives. The change is the same in
-all four. If one of them does something different,
+**One of these has been tested by us, and three have not.** Claude Code on Windows was run
+end to end against `.mcp.json` exactly as described here, with full paths: it listed the
+tools, called one, and the receipt for that call checks out. Claude Desktop, VS Code and
+Cursor have not been tried end to end, and their paths here are what each app's own
+documentation gives. The change is the same in all four. If one of them does something
+different,
 [tell us](https://github.com/provaneo/provaneo-recorder/issues) and this page gets fixed.
 
 ## Any other app
@@ -132,8 +129,8 @@ repository does exactly this with the official client library.
 ## How to tell it is working
 
 Restart the app, then ask the agent to do something that uses the tool. VS Code needs no
-restart: the entry in `mcp.json` gains a **Start** link above it, and it also starts by
-itself the first time chat asks for one of the tools. Afterwards:
+restart: by its own documentation the entry in `mcp.json` gains a **Start** link above it,
+and it also starts the first time chat asks for one of the tools. Afterwards:
 
 ```
 provaneo-recorder verify --config ~/provaneo/recorder.toml
@@ -162,8 +159,8 @@ In Claude Desktop that is `mcp-server-NAME.log`, in `~/Library/Logs/Claude` on m
 
 - **VS Code: nothing happens at all and there is no error.** A folder opened in Restricted
   Mode will not start a tool server, and says nothing about it, so `receipts.jsonl` never
-  appears. Trust the folder: the banner's **Manage**, then **Trust**. This is the first
-  thing to check in VS Code, because nothing in the app points at it.
+  appears. Trust the folder: the banner's **Manage**, then **Trust**. Check this first in
+  VS Code, because nothing in the app points at it.
 - **Nothing happens and the tool disappears from the app.** The app could not start the
   recorder. Almost always a path: use the full path to the binary, and on Windows include
   `.exe`.
