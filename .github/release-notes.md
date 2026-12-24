@@ -12,7 +12,7 @@ provaneo-recorder verify
 
 Or `provaneo-recorder read` in place of the last one, for the same receipt in sentences.
 
-## What is in this release
+## The files in this release
 
 <!-- files: this list is checked against the files actually published, and the release
      fails if the two differ. Keep one file a line and nothing else inside the markers. -->
@@ -316,10 +316,11 @@ overstates what would have happened to a call your rules could not cover.
 
 Earlier releases stay published. Nothing is deleted.
 
-What is in this release: the MCP tap, recording A2A exchanges from a capture, policy
-evaluation in process against your own Cedar bundle, the signed hash chain, `verify`,
-`read`, the gateway for live handovers and for tools at a web address, and at-least-once
-delivery to a collector. Measured at 1,000 tool calls a minute
+What this program does, whichever version you have taken: the MCP tap, recording A2A
+exchanges from a capture, policy evaluation in process against your own Cedar bundle, the
+signed hash chain, `verify`, `read`, the gateway for live handovers and for tools at a web
+address, at-least-once delivery to a collector, anchoring to a witness, facets you declare
+about your own arguments, and counters and spans for a monitoring tool you already run. Measured at 1,000 tool calls a minute
 for five minutes: 11 MB of memory, and 1.25 ms added to a call at the 99th percentile,
 with the method and the machine in docs/load.md.
 
@@ -329,19 +330,11 @@ receipt's `inclusion` line reads `not yet anchored`.
 
 Each archive holds the binary, the documentation, the examples and the licence. The
 checksums are signed by this repository's release workflow through its own identity, so
-the signature says these bytes came from this commit and nothing more.
-
-**macOS is in this release for the first time, and one of the two Mac archives has not
-been run by anybody.** Take `macos-x86_64` for an Intel Mac: it is built on an Intel Mac
-and the workflow runs it there before packaging, like every other archive. `macos-arm64`,
-for an Apple chip, is CROSS-BUILT on that same Intel machine, because GitHub gives this
-organisation Intel Mac machines and no Apple silicon. It is a real arm64 binary, checked
-for its architecture and signed ad-hoc so macOS will start it, but no machine here can run
-it, so nothing has. If you would rather not be the first, `cargo build --release` from the
-same source takes a couple of minutes and INSTALL.md has the steps.
-
-Neither Mac archive is notarised, so the first run needs `xattr -d com.apple.quarantine
-./provaneo-recorder` or one right-click and Open.
+the signature says these bytes came from this commit and nothing more. Which files a given
+release carries is at the top of this page, under the version that carries them, and
+nothing down here names a download: a footer that does goes stale the day the files
+change, which is how three releases came to end with a paragraph about Mac archives they
+did not have.
 
 The record's format, its specification and its conformance vectors live in
 <https://github.com/provaneo/provaneo-receipt>.
