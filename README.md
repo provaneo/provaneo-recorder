@@ -125,21 +125,23 @@ change, because a receipt does not hold them.
 ## If the codes mean nothing to you
 
 `verify` answers an engineer's question. `read` answers everybody else's: what actually
-happened, in sentences.
+happened, in sentences. This is a receipt of the shape the steps above write. The ids, the
+key and the agent's name will all differ on your machine: the agent is whatever your own
+client calls itself.
 
 ```
 provaneo-recorder read
 ```
 
 ```
-Receipt 1 of this chain, written at 18:46 UTC on 23 December 2026.
+Receipt 1 of this chain, written at 09:58 UTC on 24 December 2026.
 
-The agent example-agent asked example-files to run write_file. It worked. It took a
-millisecond.
+The agent example-agent asked example-files to run write_file. It worked. It took 85
+milliseconds.
 
-It was acting for dana, a person. That name was declared, and nothing anywhere in
-the chain checked it, so it tells you who was named rather than who was at the
-keyboard.
+It was acting for your-username, a person. That name was declared, and nothing
+anywhere in the chain checked it, so it tells you who was named rather than who was
+at the keyboard.
 
 No rules were set up, so nothing was evaluated and nothing was blocked. This receipt
 records what happened, not whether it was allowed.
@@ -154,14 +156,14 @@ unbroken run with the receipts around it, so none between them has been removed.
 
 The codes behind each of those sentences:
 
-  receipt         01MAJ3M158JF0NSD181G63A71E
+  receipt         01MAKQS42F7A7SXYT00ZHV3HRW
   sequence        1
   tool            write_file
   protocol        mcp/2026-07-28
-  values          sha256:93ec0877d073604923f3f39bae50e27af756211ae07fbe442b4f5fa86cb19818
+  values          sha256:956670d571550235ef021119143d224834d0e78528d49d23ff626025af10163a
   outcome         succeeded
   decision        not_evaluated
-  signed with     ten_8f2c1a/2026-12
+  signed with     my-tenant/2026-12
 ```
 
 It takes the same arguments as `verify`, runs the same checks on the same receipt, and
