@@ -36,6 +36,43 @@ unchanged, so your application does not change. `verify` checks a receipt using 
 published reader's own code, so the answer you get is the answer anybody else gets. The
 README walks the whole thing with real output.
 
+## What is new in 0.1.9
+
+**A call too large to read now leaves a receipt.** A send whose body is larger than the
+gateway reads is not understood, so your rules cannot be evaluated for it, and your fail
+mode decides whether it is refused or forwarded. Until now neither case left a record.
+Refused, you could not afterwards show that anything had been refused. Forwarded, which
+is what the open fail mode does, the call went ahead with nothing written about it at
+all, and that is the worse of the two: an action nobody can account for is the one thing
+this program exists to prevent. Both now write a receipt saying only what was seen. The
+tool is `unknown`, because it is. There is no fingerprint of the arguments and no
+argument names, because the body was never read and inventing either would be this
+program making something up. The decision is `not_evaluated`, with the reason naming the
+cause and your fail mode, beside the identifier and digest of the rules that never got to
+see the call.
+
+**You can check that a download came from the source you can read.** Two machines, in two
+different directories, now build each release commit and the digests are compared, so the
+claim is measured rather than asserted. `docs/reproducing-a-build.md` has the steps for
+doing it yourself, including the two details that decide whether your build matches, and
+names which downloads the claim covers: the Linux and Windows x86_64 archives. The two
+Arm archives are not compared, and nothing here claims them. The archives themselves are
+now built deterministically, with sorted entries and every file carrying the commit's own
+time, so that comparing two of them says something about the build.
+
+**The sending token can expire.** Set `ship.token_endpoint` and the recorder exchanges the
+token in your file for one scoped to your tenant and to submitting receipts, good for an
+hour and renewed before it runs out, so a copy of a token that leaks stops working on its
+own. Off unless you set it, and it never falls back to sending the long-lived token when a
+renewal fails: that failure is waited out like an unreachable ledger and your receipts stay
+where they are. It does not protect the long-lived token, which still sits in a file on
+your machine and is what asks for each short-lived one.
+
+**The rules example models all five kinds of thing a rule can see**, rather than three,
+with one rule about an estate and one about a server, neither naming a tool. The shipping
+guide no longer describes the shipper's place in the file as a byte offset, which it
+stopped being in 0.1.8, and one refusal message that trailed off mid-sentence is whole.
+
 ## What is new in 0.1.8
 
 **Two of these could have cost you records or let a call past your rules. If you run 0.1.7
