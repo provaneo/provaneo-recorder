@@ -142,6 +142,16 @@ provaneo-recorder policy --bundle /tmp/big --fixtures examples/policy-actions.js
     --bench 2000
 ```
 
+Run exactly that on two cores of a Xeon at 2.10 GHz, 10,000 decisions over 500 rules:
+median 0.41 ms, p95 0.68 ms, p99 0.73 ms, slowest 2.48 ms. On four cores of the same
+machine the p99 is 0.54 ms. Two cores is the figure to plan with, because it is the
+smaller machine, and the engine is cedar 4.16.0 rather than anything of ours.
+
+A deny in that run is `no_matching_policy`: a generated bundle of 500 rules matches none
+of the sample actions, so this measures the cost of deciding, which is what it is for, and
+not the cost of a rule that matches. Your own bundle's figure is the one that counts, and
+the command above is how you get it.
+
 ## Enforced mode
 
 `policy.mode = "enforced"` means a deny is acted on, and it needs a shape that stands in
