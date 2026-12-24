@@ -336,6 +336,7 @@ fn tool_call(
         caller(&state.settings, &parts.headers),
         principal(&state.settings, &parts.headers),
         state.settings.estate.clone(),
+        state.settings.selectors.clone(),
         &state.address,
         &state.settings.run_id,
     );
@@ -1118,6 +1119,7 @@ mod tests {
             max_body_bytes: 1024,
             upstream_timeout_ms: 1000,
             card_refresh_secs: 0,
+            selectors: Vec::new(),
         }
     }
 

@@ -88,6 +88,9 @@ pub struct Settings {
     pub upstream_timeout_ms: u64,
     /// How often the called agent's card is fetched again. 0 fetches it once.
     pub card_refresh_secs: u64,
+    /// The facets the customer declared about their own arguments. Empty unless they
+    /// declared some.
+    pub selectors: Vec<recorder_core::selectors::Selector>,
 }
 
 /// A finished observation on its way to the chain.

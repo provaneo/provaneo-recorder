@@ -242,3 +242,88 @@ fn what_a_collector_receives_carries_no_argument_value() {
     );
     free(&received, "the bytes a collector receives");
 }
+
+/// A declared facet is the one thing in a receipt derived from an argument's value, so it
+/// is also the one place the promise above could be lost. This declares a hash and a
+/// bucket over the canary arguments, records the same call, and asks the same question of
+/// the same files: the facets have to be there, and the values still must not be.
+///
+/// `prefix` and `enumerate` are deliberately left out. Both are partial disclosures the
+/// customer chooses knowingly about their own data, so a test that demanded no trace of
+/// the value would be testing a promise this product does not make. `hash` and `bucket`
+/// cannot be read back to a value at all, and those are the two asserted here.
+#[test]
+fn a_declared_facet_carries_no_argument_value_either() {
+    let dir = tempdir("facets");
+    init(&dir);
+    let config = dir.join("recorder.toml");
+    let capture = capture_with_canary(&dir);
+
+    let key = dir.join("facets.key");
+    std::fs::write(&key, b"a facet key of at least thirty-two bytes").expect("key written");
+    let mut text = std::fs::read_to_string(&config).expect("config reads");
+    text.push_str(&format!(
+        "\n[[selector]]\nname = \"file\"\nfrom = \"path\"\ntransform = \"hash\"\nkey_file = \"{}\"\n\
+         \n[[selector]]\nname = \"size\"\nfrom = \"contents\"\ntransform = \"bucket\"\n\
+         buckets = [10, 1000]\n",
+        key.display().to_string().replace('\\', "/")
+    ));
+    std::fs::write(&config, text).expect("config written");
+
+    let out = recorder()
+        .arg("replay")
+        .arg("--config")
+        .arg(&config)
+        .arg(&capture)
+        .output()
+        .expect("replay runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    free(&out.stdout, "replay's own output");
+    free(&out.stderr, "replay's own diagnostics");
+
+    let spool = dir.join("receipts.jsonl");
+    let written = std::fs::read(&spool).expect("spool reads");
+    free(&written, "the spool with facets declared");
+    let text = String::from_utf8_lossy(&written);
+    assert!(
+        text.contains("\"selectors\""),
+        "the facets have to be recorded, or this test proves nothing: {text}"
+    );
+    assert!(
+        text.contains("\"file\""),
+        "the hashed facet has to be in the receipt: {text}"
+    );
+    // The bucket was declared over `contents`, which is text, and a bucket of something
+    // that is not a number records nothing rather than guessing. That is the behaviour
+    // being asserted here: a facet that cannot be worked out leaves no partial value and
+    // no note that it was wanted.
+    assert!(
+        !text.contains("\"size\""),
+        "a bucket of a value that is not a number must record nothing: {text}"
+    );
+
+    // And the plain-words view, which is where a facet is explained to a reader.
+    let receipt = dir.join("one.json");
+    let line = text
+        .lines()
+        .find(|line| line.contains("\"selectors\"") && line.contains("write_file"))
+        .expect("the recorded call is in the spool");
+    std::fs::write(&receipt, line).expect("receipt written");
+    let out = recorder()
+        .arg("read")
+        .arg("--config")
+        .arg(&config)
+        .arg(&receipt)
+        .output()
+        .expect("read runs");
+    free(&out.stdout, "what `read` prints with facets declared");
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        printed.contains("worked out from what the call passed"),
+        "a reader has to be told where a facet came from: {printed}"
+    );
+}

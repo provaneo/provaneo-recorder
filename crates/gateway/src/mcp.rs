@@ -233,6 +233,7 @@ impl Learned {
         caller: Option<Value>,
         principal: Value,
         estate: String,
+        selectors: Vec<recorder_core::selectors::Selector>,
         server_address: &str,
         run_id: &str,
     ) -> mcp::Context {
@@ -271,6 +272,7 @@ impl Learned {
             tool_definition: self.tools.get(tool).cloned(),
             principal,
             estate,
+            selectors,
         }
     }
 }
@@ -459,6 +461,7 @@ mod tests {
             None,
             json!({ "type": "system" }),
             "example".into(),
+            Vec::new(),
             "files.internal:8931",
             "ses_run",
         );
@@ -513,6 +516,7 @@ mod tests {
             None,
             json!({ "type": "system" }),
             "example".into(),
+            Vec::new(),
             "files.internal:8931",
             "ses_run",
         );

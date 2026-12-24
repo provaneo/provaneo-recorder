@@ -26,6 +26,11 @@ pub struct Config {
     pub ship: Option<ShipSection>,
     #[serde(default)]
     pub principal: PrincipalSection,
+    /// The facets this customer declares about their own arguments. Empty is the default
+    /// and the common case: with none declared, no argument reaches a receipt in any
+    /// form. See `crate::selectors`.
+    #[serde(default, rename = "selector")]
+    pub selectors: Vec<SelectorSection>,
     /// Absent means nothing is anchored, and nothing at all leaves this machine. Present
     /// means a root and a sequence range are sent to the witness named here, and nothing
     /// else: see `AnchorSection`.
@@ -237,6 +242,72 @@ impl Default for PrincipalSection {
     }
 }
 
+/// One declared facet, as written in the configuration file.
+///
+/// The parameters are separate optional fields rather than a shape per transform, so that
+/// a `length` on a bucket is refused by name instead of producing a parse error that
+/// names a line and not a mistake.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectorSection {
+    /// The facet's name in the receipt.
+    pub name: String,
+    /// A dotted path into the call's arguments, such as `amount` or `account.region`.
+    pub from: String,
+    pub transform: TransformKind,
+    /// `hash` only: a file holding at least 32 bytes of key material, held by the
+    /// customer and never recorded.
+    #[serde(default)]
+    pub key_file: Option<PathBuf>,
+    /// `prefix` only: how many characters to keep.
+    #[serde(default)]
+    pub length: Option<usize>,
+    /// `bucket` only: the interval edges, ascending.
+    #[serde(default)]
+    pub buckets: Option<Vec<f64>>,
+    /// `enumerate` only: the values that may be recorded as themselves.
+    #[serde(default)]
+    pub values: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransformKind {
+    Hash,
+    Prefix,
+    Bucket,
+    Enumerate,
+}
+
+impl fmt::Display for TransformKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            TransformKind::Hash => "hash",
+            TransformKind::Prefix => "prefix",
+            TransformKind::Bucket => "bucket",
+            TransformKind::Enumerate => "enumerate",
+        };
+        f.write_str(name)
+    }
+}
+
+/// Names a configuration receipt uses for the recorder's own settings. A facet may not
+/// take one of them, or a reader could not tell a customer's facet from a setting.
+/// The longest prefix a selector may keep. Past this a prefix stops being a facet and
+/// starts being the value.
+const MAX_PREFIX: usize = 16;
+
+const RESERVED_FACETS: [&str; 8] = [
+    "shape",
+    "fail_mode",
+    "overflow",
+    "spool_max_bytes",
+    "policy_mode",
+    "upstream_argv_hash",
+    "selectors_declared",
+    "selectors_hash",
+];
+
 /// A missing decision, and what the operator is being asked. One line each, because an
 /// error that explains itself is read and an error that does not is pasted into a search
 /// box.
@@ -300,6 +371,11 @@ impl Config {
         .flatten()
         {
             beside(base, path);
+        }
+        for selector in &mut self.selectors {
+            if let Some(path) = selector.key_file.as_mut() {
+                beside(base, path);
+            }
         }
     }
 
@@ -374,7 +450,246 @@ impl Config {
                 self.principal.kind
             ));
         }
+        self.validate_selectors()?;
         Ok(())
+    }
+
+    /// Every way a declared facet can be wrong, answered by name.
+    ///
+    /// A selector decides what of somebody's arguments reaches a signed record, so an
+    /// entry that is nearly right is refused rather than interpreted. The alternative is
+    /// a facet quietly missing from a month of receipts, discovered when somebody asks
+    /// the question it was declared for.
+    fn validate_selectors(&self) -> Result<(), String> {
+        let mut seen: Vec<&str> = Vec::new();
+        for selector in &self.selectors {
+            let name = selector.name.as_str();
+            if name.is_empty() {
+                return Err(
+                    "a selector has no name, and a facet has to be called something".into(),
+                );
+            }
+            if !name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            {
+                return Err(format!(
+                    "selector name {name} is not lower-case letters, digits and underscores. \
+                     It is read by people as a column heading."
+                ));
+            }
+            if RESERVED_FACETS.contains(&name) {
+                return Err(format!(
+                    "selector name {name} is one the recorder writes about its own settings, so \
+                     a reader could not tell your facet from ours. Choose another name."
+                ));
+            }
+            if seen.contains(&name) {
+                return Err(format!(
+                    "two selectors are both called {name}, and one would silently replace the \
+                     other."
+                ));
+            }
+            seen.push(name);
+
+            if selector.from.is_empty() || selector.from.split('.').any(str::is_empty) {
+                return Err(format!(
+                    "selector {name} reads from `{}`, which is not a path into the arguments. \
+                     Write `amount`, or `account.region` for a nested field.",
+                    selector.from
+                ));
+            }
+
+            let wrong = |parameter: &str| {
+                Err(format!(
+                    "selector {name} is a {} and carries {parameter}, which belongs to another \
+                     transform.",
+                    selector.transform
+                ))
+            };
+            match selector.transform {
+                TransformKind::Hash => {
+                    if selector.key_file.is_none() {
+                        return Err(format!(
+                            "selector {name} hashes and names no key_file. A bare digest of a \
+                             short value, an account number or an address, is guessed back in \
+                             seconds, so the hash is taken under a key you hold. 32 bytes or more."
+                        ));
+                    }
+                    if selector.length.is_some() {
+                        return wrong("length");
+                    }
+                    if selector.buckets.is_some() {
+                        return wrong("buckets");
+                    }
+                    if selector.values.is_some() {
+                        return wrong("values");
+                    }
+                }
+                TransformKind::Prefix => {
+                    match selector.length {
+                        None => {
+                            return Err(format!(
+                                "selector {name} takes a prefix and does not say how long. A \
+                                 prefix is part of the value, so the length is yours to choose: \
+                                 1 to {MAX_PREFIX}."
+                            ))
+                        }
+                        Some(length) if length == 0 || length > MAX_PREFIX => {
+                            return Err(format!(
+                                "selector {name} keeps {length} characters, and the range is 1 to \
+                                 {MAX_PREFIX}. Beyond that a prefix is the value with a haircut."
+                            ))
+                        }
+                        Some(_) => {}
+                    }
+                    if selector.key_file.is_some() {
+                        return wrong("key_file");
+                    }
+                    if selector.buckets.is_some() {
+                        return wrong("buckets");
+                    }
+                    if selector.values.is_some() {
+                        return wrong("values");
+                    }
+                }
+                TransformKind::Bucket => {
+                    match &selector.buckets {
+                        None => {
+                            return Err(format!(
+                                "selector {name} buckets and names no edges. Write \
+                                 buckets = [100, 1000] for under a hundred, a hundred to a \
+                                 thousand, and a thousand or more."
+                            ))
+                        }
+                        Some(edges) => {
+                            if edges.is_empty() {
+                                return Err(format!(
+                                    "selector {name} has an empty list of bucket edges, which is \
+                                     one bucket holding everything."
+                                ));
+                            }
+                            if edges.iter().any(|edge| !edge.is_finite()) {
+                                return Err(format!(
+                                    "selector {name} has a bucket edge that is not a finite \
+                                     number."
+                                ));
+                            }
+                            if edges.windows(2).any(|pair| pair[1] <= pair[0]) {
+                                return Err(format!(
+                                    "selector {name} has bucket edges that do not ascend. Sorted \
+                                     and without repeats, or the labels would overlap."
+                                ));
+                            }
+                        }
+                    }
+                    if selector.key_file.is_some() {
+                        return wrong("key_file");
+                    }
+                    if selector.length.is_some() {
+                        return wrong("length");
+                    }
+                    if selector.values.is_some() {
+                        return wrong("values");
+                    }
+                }
+                TransformKind::Enumerate => {
+                    match &selector.values {
+                        None => {
+                            return Err(format!(
+                                "selector {name} enumerates and lists no values. Everything would \
+                                 be recorded as `other`."
+                            ))
+                        }
+                        Some(values) => {
+                            if values.is_empty() {
+                                return Err(format!(
+                                    "selector {name} has an empty list of values, so everything \
+                                     would be recorded as `other`."
+                                ));
+                            }
+                            if values.iter().any(String::is_empty) {
+                                return Err(format!("selector {name} lists an empty value."));
+                            }
+                            if values.contains(&"other".to_string()) {
+                                return Err(format!(
+                                    "selector {name} lists `other`, which is what this transform \
+                                     records for a value that is not on the list. A reader could \
+                                     not tell the two apart."
+                                ));
+                            }
+                        }
+                    }
+                    if selector.key_file.is_some() {
+                        return wrong("key_file");
+                    }
+                    if selector.length.is_some() {
+                        return wrong("length");
+                    }
+                    if selector.buckets.is_some() {
+                        return wrong("buckets");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The declared facets, with any key material read in.
+    ///
+    /// Separate from validation because it touches the disk: a configuration is checked
+    /// wherever it is written, and the keys are read where the recorder runs.
+    pub fn selectors(&self) -> Result<Vec<crate::selectors::Selector>, String> {
+        use crate::selectors::{Selector, Transform};
+        self.selectors
+            .iter()
+            .map(|declared| {
+                let transform = match declared.transform {
+                    TransformKind::Hash => {
+                        let path = declared.key_file.as_ref().expect("validated on load");
+                        let key = std::fs::read(path).map_err(|e| {
+                            format!("selector {}: {}: {e}", declared.name, path.display())
+                        })?;
+                        // One trailing line ending is removed, because that is what a text
+                        // editor adds and a reader never sees. A key that changes when
+                        // somebody opens the file is worse than no key at all.
+                        let mut key = key.as_slice();
+                        if let Some(trimmed) = key.strip_suffix(b"\n") {
+                            key = trimmed;
+                        }
+                        if let Some(trimmed) = key.strip_suffix(b"\r") {
+                            key = trimmed;
+                        }
+                        let key = key.to_vec();
+                        if key.len() < 32 {
+                            return Err(format!(
+                                "selector {}: {} holds {} bytes of key. 32 or more, because this \
+                                 key is the only thing standing between a facet and the value it \
+                                 was made from.",
+                                declared.name,
+                                path.display(),
+                                key.len()
+                            ));
+                        }
+                        Transform::Hash { key }
+                    }
+                    TransformKind::Prefix => Transform::Prefix {
+                        length: declared.length.expect("validated on load"),
+                    },
+                    TransformKind::Bucket => Transform::Bucket {
+                        edges: declared.buckets.clone().expect("validated on load"),
+                    },
+                    TransformKind::Enumerate => Transform::Enumerate {
+                        values: declared.values.clone().expect("validated on load"),
+                    },
+                };
+                Ok(Selector {
+                    name: declared.name.clone(),
+                    from: declared.from.clone(),
+                    transform,
+                })
+            })
+            .collect()
     }
 
     pub fn fail_mode(&self) -> FailMode {
@@ -408,6 +723,233 @@ private_key = "keys/tenant.private"
 path = "spool/receipts.jsonl"
 overflow = "stop"
 "#;
+
+    /// MINIMAL plus the selector entries given, so that every case below differs from a
+    /// working file by exactly the thing it is testing.
+    fn with(selectors: &str) -> String {
+        format!("{MINIMAL}{selectors}")
+    }
+
+    #[test]
+    fn a_file_that_declares_nothing_declares_no_facets() {
+        let c = Config::parse(MINIMAL).expect("valid");
+        assert!(
+            c.selectors.is_empty(),
+            "no facet is recorded unless the customer declares it"
+        );
+        assert!(c.selectors().expect("no keys to read").is_empty());
+    }
+
+    #[test]
+    fn the_four_transforms_load() {
+        let c = Config::parse(&with(
+            r#"
+[[selector]]
+name = "size"
+from = "amount"
+transform = "bucket"
+buckets = [100, 1000]
+[[selector]]
+name = "region"
+from = "account.region"
+transform = "enumerate"
+values = ["eu", "us"]
+[[selector]]
+name = "folder"
+from = "path"
+transform = "prefix"
+length = 4
+[[selector]]
+name = "account"
+from = "account_id"
+transform = "hash"
+key_file = "keys/facets.key"
+"#,
+        ))
+        .expect("valid");
+        assert_eq!(c.selectors.len(), 4);
+        assert_eq!(c.selectors[0].transform, TransformKind::Bucket);
+        assert_eq!(c.selectors[3].transform, TransformKind::Hash);
+    }
+
+    /// Every refusal, by the message somebody would be looking at. Each asserts a word
+    /// from the explanation, not the whole sentence, so a reworded message does not fail
+    /// the test and a message that stops explaining itself does.
+    #[test]
+    fn a_declaration_that_is_nearly_right_is_refused() {
+        let cases: [(&str, &str); 12] = [
+            (
+                r#"
+[[selector]]
+name = "Size"
+from = "amount"
+transform = "bucket"
+buckets = [100]
+"#,
+                "lower-case",
+            ),
+            (
+                r#"
+[[selector]]
+name = "policy_mode"
+from = "amount"
+transform = "bucket"
+buckets = [100]
+"#,
+                "own settings",
+            ),
+            (
+                r#"
+[[selector]]
+name = "size"
+from = "amount"
+transform = "bucket"
+buckets = [100]
+[[selector]]
+name = "size"
+from = "total"
+transform = "bucket"
+buckets = [100]
+"#,
+                "both called size",
+            ),
+            (
+                r#"
+[[selector]]
+name = "size"
+from = "account..region"
+transform = "bucket"
+buckets = [100]
+"#,
+                "not a path",
+            ),
+            (
+                r#"
+[[selector]]
+name = "account"
+from = "account_id"
+transform = "hash"
+"#,
+                "guessed back",
+            ),
+            (
+                r#"
+[[selector]]
+name = "account"
+from = "account_id"
+transform = "hash"
+key_file = "keys/facets.key"
+length = 4
+"#,
+                "belongs to another transform",
+            ),
+            (
+                r#"
+[[selector]]
+name = "folder"
+from = "path"
+transform = "prefix"
+"#,
+                "how long",
+            ),
+            (
+                r#"
+[[selector]]
+name = "folder"
+from = "path"
+transform = "prefix"
+length = 64
+"#,
+                "haircut",
+            ),
+            (
+                r#"
+[[selector]]
+name = "size"
+from = "amount"
+transform = "bucket"
+"#,
+                "no edges",
+            ),
+            (
+                r#"
+[[selector]]
+name = "size"
+from = "amount"
+transform = "bucket"
+buckets = [1000, 100]
+"#,
+                "ascend",
+            ),
+            (
+                r#"
+[[selector]]
+name = "region"
+from = "region"
+transform = "enumerate"
+"#,
+                "lists no values",
+            ),
+            (
+                r#"
+[[selector]]
+name = "region"
+from = "region"
+transform = "enumerate"
+values = ["eu", "other"]
+"#,
+                "tell the two apart",
+            ),
+        ];
+        for (selector, expected) in cases {
+            let error = Config::parse(&with(selector))
+                .expect_err(&format!("this should be refused: {selector}"));
+            assert!(
+                error.contains(expected),
+                "the refusal should explain itself and say `{expected}`, and it said: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_transform_nobody_implemented_is_refused_by_name() {
+        let error = Config::parse(&with(
+            r#"
+[[selector]]
+name = "size"
+from = "amount"
+transform = "round_to_the_nearest_thousand"
+"#,
+        ))
+        .expect_err("refused");
+        assert!(
+            error.contains("round_to_the_nearest_thousand"),
+            "the error should name what was written: {error}"
+        );
+    }
+
+    #[test]
+    fn a_short_key_is_refused_rather_than_stretched() {
+        let dir =
+            std::env::temp_dir().join(format!("provaneo-selector-key-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let key = dir.join("short.key");
+        std::fs::write(&key, b"too short\n").expect("write");
+        let text = with(&format!(
+            r#"
+[[selector]]
+name = "account"
+from = "account_id"
+transform = "hash"
+key_file = "{}"
+"#,
+            key.display().to_string().replace('\\', "/")
+        ));
+        let config = Config::parse(&text).expect("the file itself is valid");
+        let error = config.selectors().expect_err("the key is too short");
+        assert!(error.contains("32 or more"), "{error}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn a_minimal_file_loads_and_defaults_the_rest() {

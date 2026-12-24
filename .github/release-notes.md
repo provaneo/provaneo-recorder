@@ -153,7 +153,9 @@ It is written to be exact about the three things a reader is most likely to assu
 - A rule in **observed mode stopped nothing**. Where your rules would have refused a call
   that went ahead, the view says both halves of that in the same breath.
 - **Argument values are not in the receipt at all**, only a fingerprint of them, so no view
-  of a receipt can tell you which file, which account or how much.
+  of a receipt can tell you which file, which account or how much. The exception is a facet
+  you declare in your own configuration and reduce on the way in, which the view names as
+  declared and points at the run's configuration receipt for how it was worked out.
 
 When a receipt fails its checks, the warning is printed first, above the description, and
 the description is then labelled as what the receipt claims rather than what happened. A

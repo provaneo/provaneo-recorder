@@ -17,6 +17,7 @@ pub mod capture;
 pub mod chain;
 pub mod config;
 pub mod record;
+pub mod selectors;
 pub mod sign;
 pub mod spool;
 pub mod time;

@@ -55,6 +55,9 @@ pub fn print(receipt: &Value, report: Option<&verify::Report>) {
     if let Some(sentence) = hidden_values(receipt) {
         para(&sentence);
     }
+    if let Some(sentence) = declared_facets(receipt) {
+        para(&sentence);
+    }
     if let Some(report) = report {
         para(&genuine(report));
     }
@@ -71,6 +74,21 @@ pub fn print(receipt: &Value, report: Option<&verify::Report>) {
     row("tool", text(&["action", "tool"]));
     row("protocol", text(&["action", "protocol"]));
     row("values", text(&["action", "params_hash"]));
+    row(
+        "facets",
+        get(&["action", "selectors"])
+            .and_then(Value::as_object)
+            .map(|facets| {
+                facets
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        value.as_str().map(|value| format!("{name}={value}"))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .filter(|joined| !joined.is_empty()),
+    );
     row("outcome", text(&["outcome", "status"]));
     row("error", text(&["outcome", "error_class"]));
     row("decision", text(&["policy", "decision"]));
@@ -147,6 +165,27 @@ fn setup(receipt: &Value) -> String {
              traffic itself untouched.",
         ),
         _ => {}
+    }
+    let declared: Vec<&str> = selectors
+        .get("selectors_declared")
+        .and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    match declared.len() {
+        0 => sentence.push_str(
+            " No facts were declared about the contents of calls, so none of the receipts in \
+             this run says anything about what a call was passed.",
+        ),
+        n => sentence.push_str(&format!(
+            " {} declared about the contents of calls, each worked out from one argument and \
+             recorded as a facet on every receipt in this run: {}. The name before the colon \
+             is the facet, and the word after it is how the value was reduced on the way in.",
+            match n {
+                1 => "One fact was".to_string(),
+                n => format!("{n} facts were"),
+            },
+            declared.join(", ")
+        )),
     }
     sentence
 }
@@ -489,6 +528,41 @@ fn delegation(receipt: &Value) -> Option<String> {
         "{step} A receipt covers one handover, the one its own recorder watched, so if this \
          is a step in a longer chain the steps before and after it are other receipts. \
          Joining them shows a gap where a step was never recorded, rather than filling it in."
+    ))
+}
+
+/// The facets whoever set the recorder up asked it to record about this call.
+///
+/// Printed separately from the arguments, and after them, because they are the one thing
+/// in a receipt that is derived from a value rather than observed on the wire. A reader
+/// who has just been told that no value is in the receipt is owed the exception in the
+/// same breath, including where to find out how each facet was worked out.
+fn declared_facets(receipt: &Value) -> Option<String> {
+    let facets = receipt.get("action")?.get("selectors")?.as_object()?;
+    let listed: Vec<String> = facets
+        .iter()
+        .filter_map(|(name, value)| value.as_str().map(|value| format!("{name} is {value}")))
+        .collect();
+    if listed.is_empty() {
+        return None;
+    }
+    let joined = match listed.len() {
+        1 => listed[0].clone(),
+        _ => format!(
+            "{} and {}",
+            listed[..listed.len() - 1].join(", "),
+            listed[listed.len() - 1]
+        ),
+    };
+    Some(format!(
+        "Whoever set this recorder up also asked it to record {} about this call, worked out \
+         from what the call passed rather than copied from it: {joined}. Which argument each \
+         one comes from, and how it was reduced, is written in the configuration receipt at \
+         the start of the run, so a reader can see what was declared without being told.",
+        match listed.len() {
+            1 => "one fact".to_string(),
+            n => format!("{n} facts"),
+        }
     ))
 }
 

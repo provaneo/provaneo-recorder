@@ -454,9 +454,13 @@ fn replay(config: Config, capture: &std::path::Path, dry_run: bool) -> Result<()
     let (engine, fallback) = engine_for(&config)?;
     let mut chain = Chain::open(&config)?;
     let principal = principal(&config);
+    // Read once, here, so that a key file nobody can read stops a replay before it has
+    // written half a chain.
+    let selectors = config.selectors()?;
     let deployment = Deployment {
         principal: &principal,
         estate: &config.recorder.estate,
+        selectors: &selectors,
     };
 
     let mut dropped = 0u64;
@@ -588,6 +592,9 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
         tool_definition: None,
         principal: principal(&config),
         estate: config.recorder.estate.clone(),
+        // Read at startup, so a key file that cannot be read refuses to start rather
+        // than quietly recording no facets for a week.
+        selectors: config.selectors()?,
     })));
 
     // The queue between the hot path and the writer is BOUNDED. Unbounded, a burst that
@@ -1215,6 +1222,42 @@ fn principal(config: &Config) -> Value {
     Value::Object(principal)
 }
 
+/// The declared facets, as `name:transform`, sorted, for somebody reading the receipt.
+fn declared_facets(config: &Config) -> Value {
+    let mut facets: Vec<String> = config
+        .selectors
+        .iter()
+        .map(|selector| format!("{}:{}", selector.name, selector.transform))
+        .collect();
+    facets.sort();
+    json!(facets)
+}
+
+/// The same declarations in full, for the digest: enough that any change to what may be
+/// recorded changes the hash, and nothing that is itself a secret.
+fn declared_in_full(config: &Config) -> Value {
+    json!(config
+        .selectors
+        .iter()
+        .map(|selector| {
+            json!({
+                "name": selector.name,
+                "from": selector.from,
+                "transform": selector.transform.to_string(),
+                "length": selector.length,
+                "buckets": selector.buckets,
+                "values": selector.values,
+                // The path, not the key. A changed path is a changed declaration; the
+                // bytes behind it are the customer's and are never recorded.
+                "key_file": selector
+                    .key_file
+                    .as_ref()
+                    .map(|path| path.display().to_string()),
+            })
+        })
+        .collect::<Vec<Value>>())
+}
+
 /// The first receipt of a run records the choices the operator made, because a dropped
 /// receipt is a gap in evidence and the reader of that gap is entitled to know it was
 /// chosen rather than suffered.
@@ -1232,6 +1275,14 @@ fn configuration_receipt(
         "spool_max_bytes": config.spool.max_bytes,
         "policy_mode": format!("{:?}", config.policy.mode).to_lowercase(),
         "upstream_argv_hash": hash_of(&json!(upstream)),
+        // Which facets this run may record, and a digest of exactly how. A reader asking
+        // why a facet appears in March and not in February is asking when the declaration
+        // changed, and the answer has to be in the record rather than in somebody's
+        // memory of a configuration file. The digest covers the names, the paths, the
+        // transforms and their parameters. It never covers key material, which is not in
+        // the configuration file at all.
+        "selectors_declared": declared_facets(config),
+        "selectors_hash": hash_of(&declared_in_full(config)),
     });
     let observed = Observed {
         action: json!({
@@ -1373,6 +1424,9 @@ fn policy_harness(
         let observed = match entry.observe(&Deployment {
             principal: &fallback,
             estate,
+            // Rules are tried against the action a capture records, and a declared facet
+            // is not part of that action. This path never reads a configuration.
+            selectors: &[],
         }) {
             Ok(observed) => observed,
             Err(e) => {
@@ -1426,6 +1480,7 @@ fn benchmark(engine: &Engine, entries: &[Entry], estate: &str, rounds: u32) -> R
                 .observe(&Deployment {
                     principal: &fallback,
                     estate,
+                    selectors: &[],
                 })
                 .ok()
         })
@@ -1890,6 +1945,7 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
         max_body_bytes: args.max_body_bytes,
         upstream_timeout_ms: args.timeout_ms,
         card_refresh_secs: args.card_refresh_secs,
+        selectors: config.selectors()?,
     };
 
     let counters = recorder_gateway::serve(settings, Arc::clone(&hooks))?;

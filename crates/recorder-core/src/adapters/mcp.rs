@@ -29,6 +29,9 @@ pub struct Context {
     /// The estate the call lands in, from configuration. The join key when actions are
     /// grouped by the system they landed in.
     pub estate: String,
+    /// The facets the customer declared about their own arguments. Empty unless they
+    /// declared some, which is the default and the common case.
+    pub selectors: Vec<crate::selectors::Selector>,
 }
 
 /// One request and the response to it. The response is absent when none arrived.
@@ -87,6 +90,12 @@ fn action(context: &Context, tool: &str, params: &Value) -> Value {
     }
     action.insert("params_hash".into(), json!(hash_of(&arguments)));
     action.insert("argument_names".into(), argument_names(&arguments));
+    // Only what the customer declared, and the member is absent rather than empty when
+    // they declared nothing, so a receipt never says a facet was wanted and missed.
+    let facets = crate::selectors::facets(&context.selectors, &arguments);
+    if !facets.is_empty() {
+        action.insert("selectors".into(), Value::Object(facets));
+    }
     action.insert("resource".into(), resource(context));
     Value::Object(action)
 }
@@ -94,9 +103,10 @@ fn action(context: &Context, tool: &str, params: &Value) -> Value {
 /// Argument names, sorted, and nothing else. An investigator needs to know the shape of
 /// the call; nobody needs the values, and this format does not carry them.
 ///
-/// This is an observation, not a selector. `action.selectors` stays empty here on
-/// purpose: selectors are facets the customer declares, and a recorder that populates
-/// them by default has started deciding what matters about somebody else's traffic.
+/// This is an observation, not a selector. `action.selectors` carries only what the
+/// customer declared in their own configuration, and is absent when they declared
+/// nothing: a recorder that populates facets by default has started deciding what
+/// matters about somebody else's traffic.
 fn argument_names(arguments: &Value) -> Value {
     let mut names: Vec<&String> = arguments
         .as_object()
@@ -236,6 +246,7 @@ mod tests {
             })),
             principal: json!({ "type": "system" }),
             estate: "example-files".into(),
+            selectors: Vec::new(),
         }
     }
 

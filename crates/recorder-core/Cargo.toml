@@ -12,6 +12,7 @@ receipt-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+hmac.workspace = true
 p256 = { workspace = true, features = ["ecdsa", "pkcs8"] }
 base64.workspace = true
 toml.workspace = true

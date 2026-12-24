@@ -40,6 +40,9 @@ fn every_fixture_produces_the_record_recorded_beside_it() {
                 .observe(&Deployment {
                     principal: &fallback,
                     estate: "example-estate",
+                    // A fixture states the record a capture must produce, and a declared
+                    // facet is the customer's own addition to it, so these run with none.
+                    selectors: &[],
                 })
                 .unwrap_or_else(|e| panic!("{}: {e}", path.display())),
         );

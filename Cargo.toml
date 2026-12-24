@@ -23,6 +23,9 @@ repository = "https://github.com/provaneo/provaneo-recorder"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
+# Already in the tree as a transitive dependency; a selector hashes under the customer's
+# own key, and a bare digest of a short value is guessed back in seconds.
+hmac = "0.12"
 p256 = { version = "0.13", features = ["ecdsa"] }
 base64 = "0.22"
 toml = "0.8"

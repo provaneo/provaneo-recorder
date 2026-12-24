@@ -36,6 +36,10 @@ pub struct Entry {
 pub struct Deployment<'a> {
     pub principal: &'a Value,
     pub estate: &'a str,
+    /// Declared facets come from the configuration in force where the replay runs, not
+    /// from the capture: a capture is traffic, and what may be recorded about it is the
+    /// customer's standing decision.
+    pub selectors: &'a [crate::selectors::Selector],
 }
 
 impl Entry {
@@ -85,6 +89,7 @@ impl Entry {
                     tool_definition: member(&self.context, "tool_definition"),
                     principal,
                     estate,
+                    selectors: deployment.selectors.to_vec(),
                 },
                 &mcp::Pair {
                     request: &self.request,

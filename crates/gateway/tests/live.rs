@@ -223,6 +223,7 @@ fn settings(listen: u16, upstream: u16) -> Settings {
         // this test therefore does not name the called agent, which is the honest record
         // of an agent whose card could not be read.
         card_refresh_secs: 0,
+        selectors: Vec::new(),
     }
 }
 

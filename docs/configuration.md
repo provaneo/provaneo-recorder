@@ -111,6 +111,69 @@ looks like one. The format has a separate `email_hash` field for exactly this re
 keyed hash rather than an address, because a bare hash of a short address can be guessed
 back. The recorder does not write `email_hash` yet.
 
+## `[[selector]]`
+
+Absent, and this is the usual case, no argument of any call reaches a receipt in any form.
+A receipt carries the argument names and one fingerprint of all of them together, and
+nothing else, which is what lets you hand one to an outsider.
+
+That also means a question like "how many of last month's writes went to the payroll
+folder" cannot be answered from receipts, because the folder is not in them. A selector is
+how you answer it on your own terms: you declare, here, which argument may contribute a
+fact, what that fact is called, and how it is reduced on the way in.
+
+| Field | Notes |
+| --- | --- |
+| `name` | The facet's name in the receipt. Lower-case letters, digits and underscores, and not one of the names the recorder uses for its own settings. |
+| `from` | A path into the call's arguments: `amount`, or `account.region` for a nested field. |
+| `transform` | `hash`, `prefix`, `bucket` or `enumerate`. |
+| `key_file` | `hash` only. A file holding 32 bytes or more of key material that you hold. |
+| `length` | `prefix` only. How many characters to keep, 1 to 16. |
+| `buckets` | `bucket` only. The interval edges, ascending. |
+| `values` | `enumerate` only. The values that may be recorded as themselves. |
+
+```toml
+[[selector]]
+name = "size"
+from = "amount"
+transform = "bucket"
+buckets = [100, 1000]
+
+[[selector]]
+name = "account"
+from = "account_id"
+transform = "hash"
+key_file = "keys/facets.key"
+```
+
+That records `size` as `<100`, `100-1000` or `>=1000`, and `account` as a keyed hash, so
+receipts for the same account can be joined by anybody holding the receipts while the
+account number itself is recoverable only by somebody holding your key.
+
+**Two of these reveal nothing, and two of them reveal something.** `hash` and `bucket`
+cannot be read back to a value: a bucket answers a question about a population while
+telling a reader nothing about any single call. `prefix` records part of the value
+literally, and `enumerate` records the value itself when it is one you listed. Both are
+deliberate, partial disclosures about your own data, and they are in this file rather than
+in the recorder because that choice is yours to make and to defend. The product's promise
+is that the recorder puts no value in a receipt on its own, not that no facet you declare
+can carry one.
+
+**A facet that cannot be worked out is absent, not empty.** An argument that is not there,
+or a bucket over something that is not a number, records nothing at all, rather than a
+receipt saying that a fact was wanted and missed.
+
+**The key is yours and is never recorded.** `hash` is HMAC-SHA256 under `key_file`, not a
+bare digest, because a bare digest of a short value, an account number or an address, is
+guessed back in seconds. The file is read at startup, so a key nobody can read stops the
+recorder rather than quietly producing no facets for a week. The path is recorded in the
+configuration receipt; the bytes behind it are not.
+
+**Every change is on the record.** The configuration receipt at the start of each run
+names the facets declared and carries a digest of the full declaration, so a reader asking
+why a facet appears in March and not in February can see when it was declared rather than
+take somebody's word for it. `read` says the same thing in a sentence.
+
 ## `[anchor]`
 
 Absent means nothing is anchored and nothing at all leaves this machine. Present means a

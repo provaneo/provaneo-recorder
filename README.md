@@ -187,7 +187,9 @@ is where a reader is most likely to assume too much:
 - A rule in observed mode **stopped nothing**. The receipt records what your rules would
   have decided, beside a call that went ahead.
 - Argument values are **not in the receipt at all**, only a fingerprint of them, so no view
-  of it can say which file, which account or how much.
+  of it can say which file, which account or how much. The one exception is a facet you
+  declare yourself, in your own configuration, and reduce on the way in: see
+  [configuration.md](docs/configuration.md).
 
 ## Anybody can check it, not just you
 

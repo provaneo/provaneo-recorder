@@ -21,6 +21,7 @@ fn decide(entry_json: &str, estate: &str) -> recorder_core::record::Decision {
         .observe(&Deployment {
             principal: &fallback,
             estate,
+            selectors: &[],
         })
         .expect("the adapter records it");
     engine().evaluate(&observed)
@@ -159,6 +160,7 @@ fn a_bundle_whose_default_is_not_evaluated_never_produces_a_deny_it_was_not_aske
         .observe(&Deployment {
             principal: &fallback,
             estate: "example-files",
+            selectors: &[],
         })
         .expect("recorded");
 
