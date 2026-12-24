@@ -4,8 +4,17 @@
 name: other systems
 
 on:
-  release:
-    types: [published]
+  # Called by release.yml once a release is published, rather than triggered by the
+  # release itself. A release created by a workflow using github.token raises an event
+  # that GitHub will not start another workflow from, so `release: published` here would
+  # never fire and would fail by silence: the only sign would be a run that is not there.
+  # Being called keeps it in the same run, with no personal token to hold.
+  workflow_call:
+    inputs:
+      tag:
+        description: Release to test.
+        required: true
+        type: string
   schedule:
     # Monday morning, so a change in a distribution or a tool server shows up here rather
     # than in somebody's installation.
@@ -48,7 +57,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Take the published download
-        run: tests/other-systems/fetch-release.sh "${{ inputs.tag || github.event.release.tag_name }}" linux-x86_64 kit
+        run: tests/other-systems/fetch-release.sh "${{ inputs.tag }}" linux-x86_64 kit
 
       - name: Run the checks on ${{ matrix.name }}
         run: |
@@ -99,7 +108,7 @@ jobs:
           node-version: 24
 
       - name: Take the published download
-        run: tests/other-systems/fetch-release.sh "${{ inputs.tag || github.event.release.tag_name }}" linux-x86_64 kit
+        run: tests/other-systems/fetch-release.sh "${{ inputs.tag }}" linux-x86_64 kit
 
       - name: Record a real session through ${{ matrix.name }}
         env:
