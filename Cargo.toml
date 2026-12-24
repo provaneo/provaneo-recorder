@@ -8,6 +8,7 @@ members = [
     "crates/ship",
     "crates/anchor",
     "crates/gateway",
+    "crates/telemetry",
     "crates/recorder",
 ]
 resolver = "2"

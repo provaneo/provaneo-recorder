@@ -332,7 +332,7 @@ nor approve of them. See [docs/policy.md](docs/policy.md).
 | --- | --- |
 | [INSTALL.md](INSTALL.md) | Every way to get it: archive, source, container, a service unit |
 | [docs/connecting-your-app.md](docs/connecting-your-app.md) | The file to edit in each app, and how to undo it |
-| [docs/configuration.md](docs/configuration.md) | Every key in `recorder.toml` |
+| [docs/configuration.md](docs/configuration.md) | Every key in `recorder.toml`, including the facets you may declare and the counters it serves |
 | [docs/mcp.md](docs/mcp.md) | What is recorded from MCP traffic |
 | [docs/a2a.md](docs/a2a.md) | What is recorded from A2A exchanges |
 | [docs/gateway.md](docs/gateway.md) | Recording handovers and web-address tools, live |

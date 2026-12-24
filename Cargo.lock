@@ -1552,6 +1552,7 @@ dependencies = [
  "recorder-gateway",
  "recorder-policy",
  "recorder-ship",
+ "recorder-telemetry",
  "serde",
  "serde_json",
 ]
@@ -1616,6 +1617,14 @@ version = "0.1.6"
 dependencies = [
  "recorder-core",
  "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "recorder-telemetry"
+version = "0.1.6"
+dependencies = [
  "serde_json",
  "ureq",
 ]

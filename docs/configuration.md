@@ -198,6 +198,62 @@ Why it matters is in [anchoring.md](anchoring.md), in one sentence: every other 
 receipt is a question about the key that signed it, and the holder of that key can answer
 it either way.
 
+## `[telemetry]`
+
+Absent, and this is the default, the recorder opens no port and sends nothing anywhere
+about itself.
+
+Present, it can do two independent things, either on its own. It serves its own counters
+in the text format a Prometheus-compatible scraper reads, and it sends one span per
+recorded action to an OTLP collector. Both exist for the same reason: a component you
+cannot put on your own alert rota is a component you cannot run, and watching it through
+our dashboard is not an answer.
+
+| Field | Notes |
+| --- | --- |
+| `metrics_addr` | Where the counters are served, such as `127.0.0.1:9464`, which is the OpenTelemetry Prometheus exporter's own default port. Bind to the loopback unless the scraper is on another machine. |
+| `otlp_endpoint` | A collector's traces endpoint, usually ending in `/v1/traces`. Plain HTTP is refused except to `127.0.0.1`. |
+| `otlp_token_file` | A file holding the collector's bearer token, read before every request so a rotated token needs no restart. |
+| `service_name` | How this recorder names itself to the collector. Defaults to `provaneo-recorder`. |
+| `timeout_ms` | How long one request to the collector may take. Defaults to 10000. |
+
+```toml
+[telemetry]
+metrics_addr = "127.0.0.1:9464"
+otlp_endpoint = "http://127.0.0.1:4318/v1/traces"
+```
+
+What `GET /metrics` answers:
+
+| Metric | Meaning |
+| --- | --- |
+| `provaneo_recorder_info` | The running version and shape, as labels. |
+| `provaneo_receipts_written_total` | Receipts written to the spool. |
+| `provaneo_actions_total{outcome}` | Recorded actions by outcome. One less than the receipts written, once per run, because the configuration receipt is not an action. |
+| `provaneo_decisions_total{decision}` | Rule decisions by verdict. In observed mode a `deny` here stopped nothing. |
+| `provaneo_receipts_dropped_total` | Receipts written and then lost because the spool was full. Each one leaves a gap in the chain. |
+| `provaneo_observations_lost_total` | Observations lost before becoming a receipt, because the writer could not keep up. These carry no sequence number, so they leave no gap, which is why they are counted apart. |
+
+**It carries nothing about the traffic that a receipt does not.** A tool name, an outcome,
+a decision, the receipt's own id. No argument, no value, and no principal in the span,
+because a trace usually lands somewhere with a shorter retention and a wider audience than
+the records themselves. A test drives a real tap with a real collector and searches both
+the counters and the span for the argument values, the same way the record's own paths are
+checked.
+
+**The tap and the gateway serve it, and nothing else does.** `ship` and `anchor` are
+one-shot commands: an endpoint that appears and disappears with a command is worse than no
+endpoint, and a second process trying to bind the same port while a tap holds it would
+make shipping fail for the sake of a counter. What those two did is printed when they run.
+
+**A port already in use stops the recorder at startup.** Somebody who asked to be able to
+watch this should be told at once, not discover it from an empty dashboard a week later.
+`validate` prints the address either way, including when nothing is configured.
+
+**A collector having a bad afternoon costs the record nothing.** Spans are sent from their
+own thread with a bounded queue, nothing is retried, and a span that cannot be queued is
+dropped and counted. The receipts are the record; a trace is a convenience.
+
 ## Example
 
 ```toml

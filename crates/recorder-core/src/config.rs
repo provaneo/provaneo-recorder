@@ -31,6 +31,9 @@ pub struct Config {
     /// form. See `crate::selectors`.
     #[serde(default, rename = "selector")]
     pub selectors: Vec<SelectorSection>,
+    /// Absent means the recorder opens no port and sends nothing anywhere about itself.
+    #[serde(default)]
+    pub telemetry: Option<TelemetrySection>,
     /// Absent means nothing is anchored, and nothing at all leaves this machine. Present
     /// means a root and a sequence range are sent to the witness named here, and nothing
     /// else: see `AnchorSection`.
@@ -242,6 +245,36 @@ impl Default for PrincipalSection {
     }
 }
 
+/// Where the customer watches the recorder itself, with the tools they already run.
+///
+/// Both halves are optional and both are off until set, because a component that opens a
+/// port nobody asked for is the first thing a security review stops. Nothing here carries
+/// anything about the traffic beyond what a receipt already carries.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TelemetrySection {
+    /// Where the counters are served, in the text format a Prometheus-compatible scraper
+    /// reads. 9464 is the OpenTelemetry Prometheus exporter's own default port.
+    #[serde(default)]
+    pub metrics_addr: Option<String>,
+    /// An OTLP collector's traces endpoint, which receives one span per recorded action.
+    #[serde(default)]
+    pub otlp_endpoint: Option<String>,
+    /// A file holding the bearer token the collector issued, read before every request so
+    /// that a rotated short-lived token needs no restart.
+    #[serde(default)]
+    pub otlp_token_file: Option<PathBuf>,
+    /// How this recorder names itself to the collector.
+    #[serde(default = "default_service_name")]
+    pub service_name: String,
+    #[serde(default = "default_timeout")]
+    pub timeout_ms: u64,
+}
+
+fn default_service_name() -> String {
+    "provaneo-recorder".to_string()
+}
+
 /// One declared facet, as written in the configuration file.
 ///
 /// The parameters are separate optional fields rather than a shape per transform, so that
@@ -377,6 +410,13 @@ impl Config {
                 beside(base, path);
             }
         }
+        if let Some(path) = self
+            .telemetry
+            .as_mut()
+            .and_then(|telemetry| telemetry.otlp_token_file.as_mut())
+        {
+            beside(base, path);
+        }
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -451,6 +491,48 @@ impl Config {
             ));
         }
         self.validate_selectors()?;
+        self.validate_telemetry()?;
+        Ok(())
+    }
+
+    /// The two addresses, checked where they are written rather than where they are used.
+    fn validate_telemetry(&self) -> Result<(), String> {
+        let Some(telemetry) = &self.telemetry else {
+            return Ok(());
+        };
+        if telemetry.metrics_addr.is_none() && telemetry.otlp_endpoint.is_none() {
+            return Err(
+                "a [telemetry] section is present and names neither metrics_addr nor \
+                 otlp_endpoint, so it would do nothing. Set one, or remove the section."
+                    .into(),
+            );
+        }
+        if let Some(addr) = &telemetry.metrics_addr {
+            if addr.parse::<std::net::SocketAddr>().is_err() {
+                return Err(format!(
+                    "telemetry.metrics_addr is {addr}, and it has to be an address and a port, \
+                     such as 127.0.0.1:9464. Bind it to the loopback unless your scraper is on \
+                     another machine."
+                ));
+            }
+        }
+        if let Some(endpoint) = &telemetry.otlp_endpoint {
+            if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
+                return Err(format!(
+                    "telemetry.otlp_endpoint is {endpoint}, and it must be an http or https URL, \
+                     usually ending in /v1/traces."
+                ));
+            }
+            if endpoint.starts_with("http://")
+                && !endpoint.starts_with("http://127.0.0.1")
+                && !endpoint.starts_with("http://localhost")
+            {
+                return Err(format!(
+                    "telemetry.otlp_endpoint is {endpoint}, which sends spans over plain HTTP to \
+                     another machine. Use https, or 127.0.0.1 for a collector running beside it."
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -949,6 +1031,46 @@ key_file = "{}"
         let error = config.selectors().expect_err("the key is too short");
         assert!(error.contains("32 or more"), "{error}");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn telemetry_is_off_until_an_address_is_set() {
+        let c = Config::parse(MINIMAL).expect("valid");
+        assert!(
+            c.telemetry.is_none(),
+            "no port is opened unless the operator asks for one"
+        );
+    }
+
+    #[test]
+    fn a_telemetry_section_that_would_do_nothing_is_refused() {
+        let error = Config::parse(&with("\n[telemetry]\n")).expect_err("refused");
+        assert!(error.contains("would do nothing"), "{error}");
+    }
+
+    #[test]
+    fn a_telemetry_address_is_checked_where_it_is_written() {
+        let cases = [
+            ("metrics_addr = \"9464\"", "address and a port"),
+            ("otlp_endpoint = \"collector:4318\"", "http or https"),
+            (
+                "otlp_endpoint = \"http://collector.example.com/v1/traces\"",
+                "plain HTTP to another machine",
+            ),
+        ];
+        for (line, expected) in cases {
+            let error =
+                Config::parse(&with(&format!("\n[telemetry]\n{line}\n"))).expect_err("refused");
+            assert!(error.contains(expected), "{line} gave: {error}");
+        }
+        // And the two that are right are accepted, or the test above proves nothing.
+        let c = Config::parse(&with(
+            "\n[telemetry]\nmetrics_addr = \"127.0.0.1:9464\"\n\
+             otlp_endpoint = \"http://127.0.0.1:4318/v1/traces\"\n",
+        ))
+        .expect("valid");
+        let telemetry = c.telemetry.expect("present");
+        assert_eq!(telemetry.service_name, "provaneo-recorder");
     }
 
     #[test]

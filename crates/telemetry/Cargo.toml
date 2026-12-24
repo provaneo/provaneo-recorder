@@ -1,0 +1,12 @@
+[package]
+name = "recorder-telemetry"
+description = "What the recorder itself is doing: counters on an endpoint the customer scrapes, and one span per recorded action."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+ureq = "3"

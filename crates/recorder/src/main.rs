@@ -8,7 +8,7 @@
 use clap::{Parser, Subcommand};
 use recorder_core::adapters::mcp;
 use recorder_core::capture::{Deployment, Entry};
-use recorder_core::chain::Chain;
+use recorder_core::chain::{Chain, Recorded};
 use recorder_core::config::{Config, FailMode, Overflow, Shape};
 use recorder_core::record::Decision;
 use recorder_core::record::{hash_of, Observed};
@@ -19,6 +19,8 @@ use recorder_policy::bundle::Bundle;
 use recorder_policy::Engine;
 use recorder_ship::transport::Http;
 use recorder_ship::{Settings, Shipper};
+use recorder_telemetry::spans::{Span, Traces};
+use recorder_telemetry::Metrics;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -310,6 +312,34 @@ fn run() -> Result<(), String> {
                         anchor.witness, anchor.log
                     );
                 }
+            }
+            // Said either way, for the same reason: an open port is a thing a security
+            // review asks about, and so is the absence of one.
+            match &config.telemetry {
+                None => println!("  watching     no port is opened and nothing is sent"),
+                Some(telemetry) => {
+                    match &telemetry.metrics_addr {
+                        Some(addr) => println!("  watching     counters at http://{addr}/metrics"),
+                        None => println!("  watching     no counters are served"),
+                    }
+                    if let Some(endpoint) = &telemetry.otlp_endpoint {
+                        println!("               one span per action, to {endpoint}");
+                    }
+                }
+            }
+            let declared = declared_facets(&config);
+            match declared.as_array().map(Vec::as_slice) {
+                Some([]) | None => {
+                    println!("  facets       none. No argument reaches a receipt in any form")
+                }
+                Some(facets) => println!(
+                    "  facets       {}",
+                    facets
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
             }
             Ok(())
         }
@@ -603,6 +633,12 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
     // must never do. Full, it behaves as the operator's overflow choice says.
     let (tx, rx) = sync_channel::<Event>(QUEUE);
 
+    // Off unless the operator asked for it, and bound before the first receipt is
+    // written, so that a port already in use is said at startup and the written total
+    // matches what a reader of the spool counts.
+    let watching = Arc::new(Watching::start(&config, "tap")?);
+    let writing_watch = Arc::clone(&watching);
+
     if dry_run {
         eprintln!("provaneo-recorder: dry run. Receipts are printed and nothing is written.");
     } else {
@@ -612,6 +648,7 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
             &upstream,
             engine.as_ref(),
             fallback.as_ref(),
+            &watching,
         )?;
     }
 
@@ -648,6 +685,7 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
             match chain.record(&observed, decision.as_ref()) {
                 Ok(recorded) => match recorded.wrote {
                     Wrote::Appended => {
+                        writing_watch.recorded(&recorded);
                         if !quiet {
                             eprintln!(
                                 "provaneo-recorder: receipt {} sequence {} {}",
@@ -658,6 +696,7 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
                         }
                     }
                     Wrote::Dropped(policy) => {
+                        writing_watch.dropped();
                         gaps += 1;
                         missing = Some(match missing {
                             None => (recorded.sequence, recorded.sequence),
@@ -695,6 +734,7 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
     let behind_count = Arc::clone(&behind);
     let reader_behind = Arc::clone(&behind);
     let reader_stopped = Arc::clone(&stopped);
+    let reader_watch = Arc::clone(&watching);
     let reader = thread::spawn(move || {
         let mut out = std::io::stdout();
         for line in BufReader::new(from_child).lines() {
@@ -721,6 +761,7 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
                                 // agent. Dropping and counting is the honest trade, and the
                                 // count is printed at the end of the run.
                                 if let Err(TrySendError::Full(_)) = upstream_tx.try_send(event) {
+                                    reader_watch.lost_before_recording();
                                     let n = reader_behind.fetch_add(1, Ordering::Relaxed) + 1;
                                     if overflow == Overflow::Stop {
                                         reader_stopped.store(true, Ordering::Relaxed);
@@ -1222,6 +1263,153 @@ fn principal(config: &Config) -> Value {
     Value::Object(principal)
 }
 
+/// What the recorder says about itself, where the operator asked for it.
+///
+/// Off unless a `[telemetry]` section names an address: no port is opened and nothing is
+/// sent. On, it is two independent things, either of which can be configured alone: the
+/// counters on an endpoint their scraper reads, and one span per recorded action to the
+/// collector they named.
+///
+/// The ids of a span are taken from the receipt's own digest rather than from a random
+/// number. Two reasons. An investigator holding a receipt can work out the trace it
+/// belongs to without us, and a replay of the same capture produces the same ids, which
+/// makes a trace as reproducible as the record it describes.
+struct Watching {
+    metrics: Option<Arc<Metrics>>,
+    traces: Option<Traces>,
+}
+
+impl Watching {
+    /// Binds the port and starts the sender, or returns the reason it could not.
+    ///
+    /// A port already in use stops the recorder here rather than at the first scrape: an
+    /// operator who asked to be able to watch this thing should be told at startup that
+    /// they cannot, not discover it from a blank dashboard a week later.
+    fn start(config: &Config, shape: &str) -> Result<Self, String> {
+        let Some(telemetry) = &config.telemetry else {
+            return Ok(Self {
+                metrics: None,
+                traces: None,
+            });
+        };
+        let metrics = match &telemetry.metrics_addr {
+            None => None,
+            Some(addr) => {
+                let addr: std::net::SocketAddr = addr.parse().expect("validated on load");
+                let metrics = Metrics::new();
+                let (bound, _handle) = recorder_telemetry::serve(
+                    addr,
+                    Arc::clone(&metrics),
+                    env!("CARGO_PKG_VERSION").to_string(),
+                    shape.to_string(),
+                )
+                .map_err(|e| format!("telemetry.metrics_addr {addr}: {e}"))?;
+                eprintln!("provaneo-recorder: counters at http://{bound}/metrics");
+                Some(metrics)
+            }
+        };
+        let traces = telemetry.otlp_endpoint.as_ref().map(|endpoint| {
+            let (traces, _handle) = Traces::start(
+                endpoint.clone(),
+                telemetry.otlp_token_file.clone(),
+                telemetry.timeout_ms,
+                telemetry.service_name.clone(),
+                env!("CARGO_PKG_VERSION").to_string(),
+            );
+            eprintln!("provaneo-recorder: one span per action to {endpoint}");
+            traces
+        });
+        Ok(Self { metrics, traces })
+    }
+
+    fn on(&self) -> bool {
+        self.metrics.is_some() || self.traces.is_some()
+    }
+
+    /// The recorder's own note of how it was set up.
+    ///
+    /// Counted among the receipts written, so that total matches what a reader of the
+    /// spool counts, and counted nowhere else: it is not an action, so it is not in the
+    /// actions by outcome, and it is not sent as a span. The difference of one between
+    /// the two totals is this receipt, once per run, and the help text says so.
+    fn configured(&self, _recorded: &Recorded) {
+        if let Some(metrics) = &self.metrics {
+            Metrics::count(&metrics.written);
+        }
+    }
+
+    /// One action, recorded. Counted, and sent as a span where a collector is configured.
+    fn recorded(&self, recorded: &Recorded) {
+        if !self.on() {
+            return;
+        }
+        let receipt = &recorded.receipt;
+        let string = |path: &[&str]| -> Option<String> {
+            let mut at = receipt;
+            for step in path {
+                at = at.get(step)?;
+            }
+            at.as_str().map(str::to_string)
+        };
+        let outcome = string(&["outcome", "status"]).unwrap_or_else(|| "unrecorded".into());
+        let decision = string(&["policy", "decision"]);
+
+        if let Some(metrics) = &self.metrics {
+            metrics.recorded(&outcome, decision.as_deref());
+        }
+
+        let Some(traces) = &self.traces else {
+            return;
+        };
+        // The digest is sha256 over the canonical form, so the first 24 bytes of it are
+        // as good a pair of ids as a random number and carry nothing but the hash.
+        let hex = recorded.digest.trim_start_matches("sha256:");
+        if hex.len() < 48 {
+            return;
+        }
+        let latency_ms = receipt
+            .get("outcome")
+            .and_then(|outcome| outcome.get("latency_ms"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        // The clock now rather than the receipt's own timestamp: the two are milliseconds
+        // apart, the receipt's is text in a format this binary has no reason to parse,
+        // and a trace is read against the collector's own clock anyway.
+        let issued_ms: u64 = time::now_ms();
+        traces.push(Span {
+            trace_id: hex[0..32].to_string(),
+            span_id: hex[32..48].to_string(),
+            name: string(&["action", "tool"]).unwrap_or_else(|| "action".into()),
+            started_unix_nanos: (issued_ms.saturating_sub(latency_ms)) as u128 * 1_000_000,
+            duration_nanos: latency_ms as u128 * 1_000_000,
+            tool: string(&["action", "tool"]).unwrap_or_default(),
+            protocol: string(&["action", "protocol"]).unwrap_or_default(),
+            estate: string(&["action", "resource", "estate"])
+                .or_else(|| string(&["estate"]))
+                .unwrap_or_default(),
+            ok: outcome == "succeeded",
+            outcome,
+            decision,
+            receipt_id: string(&["receipt_id"]).unwrap_or_default(),
+            sequence: receipt.get("sequence").and_then(Value::as_u64).unwrap_or(0),
+        });
+    }
+
+    /// A receipt written and then lost, because the spool was full.
+    fn dropped(&self) {
+        if let Some(metrics) = &self.metrics {
+            Metrics::count(&metrics.dropped);
+        }
+    }
+
+    /// An observation lost before it became a receipt, which leaves no gap in the chain.
+    fn lost_before_recording(&self) {
+        if let Some(metrics) = &self.metrics {
+            Metrics::count(&metrics.lost_before_recording);
+        }
+    }
+}
+
 /// The declared facets, as `name:transform`, sorted, for somebody reading the receipt.
 fn declared_facets(config: &Config) -> Value {
     let mut facets: Vec<String> = config
@@ -1267,6 +1455,7 @@ fn configuration_receipt(
     upstream: &[String],
     engine: Option<&Engine>,
     fallback: Option<&Decision>,
+    watching: &Watching,
 ) -> Result<(), String> {
     let settings = json!({
         "shape": format!("{:?}", config.recorder.shape).to_lowercase(),
@@ -1306,6 +1495,7 @@ fn configuration_receipt(
     // running their rules over it would put words in their mouth.
     let decision = undecided(engine, fallback, "not_a_protocol_action");
     let recorded = chain.record(&observed, decision.as_ref())?;
+    watching.configured(&recorded);
     eprintln!(
         "provaneo-recorder: configuration receipt {} at sequence {}",
         recorded.receipt["receipt_id"].as_str().unwrap_or("?"),
@@ -1781,6 +1971,7 @@ struct GatewayHooks {
     overflow: Overflow,
     behind: Arc<AtomicU64>,
     stopped: Arc<AtomicBool>,
+    watching: Arc<Watching>,
 }
 
 impl recorder_gateway::Hooks for GatewayHooks {
@@ -1796,6 +1987,7 @@ impl recorder_gateway::Hooks for GatewayHooks {
         // cannot be handed over is dropped and counted, because it holds no sequence
         // number and so leaves no mark of its own in the chain.
         if let Err(TrySendError::Full(_)) = self.tx.try_send(observation) {
+            self.watching.lost_before_recording();
             let n = self.behind.fetch_add(1, Ordering::Relaxed) + 1;
             if self.overflow == Overflow::Stop {
                 self.stopped.store(true, Ordering::Relaxed);
@@ -1857,6 +2049,10 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
     let dry_run = args.dry_run;
     let quiet = args.quiet;
 
+    let shape = format!("{:?}", config.recorder.shape).to_lowercase();
+    let watching = Arc::new(Watching::start(&config, &shape)?);
+    let writing_watch = Arc::clone(&watching);
+
     if dry_run {
         eprintln!("provaneo-recorder: dry run. Receipts are printed and nothing is written.");
     } else {
@@ -1866,6 +2062,7 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
             &[args.listen.clone(), args.upstream.clone()],
             engine.as_ref(),
             fallback.as_ref(),
+            &watching,
         )?;
     }
 
@@ -1887,6 +2084,7 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
             match chain.record(&observation.observed, observation.decision.as_ref()) {
                 Ok(recorded) => match recorded.wrote {
                     Wrote::Appended => {
+                        writing_watch.recorded(&recorded);
                         if !quiet {
                             eprintln!(
                                 "provaneo-recorder: receipt {} sequence {} {}",
@@ -1897,6 +2095,7 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
                         }
                     }
                     Wrote::Dropped(policy) => {
+                        writing_watch.dropped();
                         gaps += 1;
                         missing = Some(match missing {
                             None => (recorded.sequence, recorded.sequence),
@@ -1929,6 +2128,7 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
         overflow: config.overflow(),
         behind: Arc::clone(&behind),
         stopped: Arc::new(AtomicBool::new(false)),
+        watching: Arc::clone(&watching),
     });
 
     let settings = recorder_gateway::Settings {
