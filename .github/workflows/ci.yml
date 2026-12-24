@@ -28,7 +28,7 @@ jobs:
           # is told to download, and the step that runs the published reader against a
           # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.10
+          ref: v0.1.11
           path: provaneo-receipt
 
       # Warns and never fails. A stale pin breaks nothing until the format moves, which
@@ -88,7 +88,7 @@ jobs:
           # is told to download, and the step that runs the published reader against a
           # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.10
+          ref: v0.1.11
           path: provaneo-receipt
       - uses: actions/setup-node@v4
         with:
