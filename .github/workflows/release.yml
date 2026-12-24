@@ -202,6 +202,23 @@ jobs:
             tar -czf "$dir.tar.gz" "$dir"
           fi
 
+      # One bill of materials for the release, written on one leg because the locked graph
+      # is the same on all of them and four files would only invite four answers. It has to
+      # be written here rather than in the publish job: the graph includes the reader, which
+      # is a path dependency, and only the build checkout has it beside us. It goes out as a
+      # release asset so that somebody holding a download can see what is inside it without
+      # cloning anything, and the checksums written below cover it like every other file.
+      - name: The bill of materials
+        if: matrix.name == 'linux-x86_64'
+        shell: bash
+        working-directory: provaneo-recorder
+        run: |
+          set -euo pipefail
+          python3 .github/dependency-review.py --selftest
+          python3 .github/dependency-review.py
+          python3 .github/sbom.py "${{ github.ref_name }}" \
+            "provaneo-recorder-${{ github.ref_name }}-sbom.cdx.json"
+
       # The same list the publish job checks against, read here so that adding a build leg
       # without listing it fails in the leg itself rather than silently shipping six of
       # seven archives.
@@ -226,6 +243,7 @@ jobs:
           path: |
             provaneo-recorder/provaneo-recorder-*.tar.gz
             provaneo-recorder/provaneo-recorder-*.zip
+            provaneo-recorder/provaneo-recorder-*-sbom.cdx.json
           if-no-files-found: error
 
   publish:
@@ -273,6 +291,21 @@ jobs:
             exit 1
           fi
           echo "All $(grep -cv '^#\|^$' .github/release-archives.txt) archives are present."
+
+      # Same reasoning as the step above: a file that quietly fails to arrive still leaves
+      # a release whose checksums verify perfectly. This one is written on a single leg, so
+      # that leg failing would otherwise cost the release its parts list and nothing else.
+      - name: The bill of materials is here
+        shell: bash
+        run: |
+          set -euo pipefail
+          sbom="provaneo-recorder-${{ github.ref_name }}-sbom.cdx.json"
+          [ -f "dist/$sbom" ] || {
+            echo "$sbom is missing, so this release would carry no parts list." >&2
+            echo "It is written by the linux-x86_64 leg. Nothing has been published." >&2
+            exit 1
+          }
+          echo "$sbom carries $(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))['components']))" "dist/$sbom") dependencies."
 
       - name: Checksums
         working-directory: dist

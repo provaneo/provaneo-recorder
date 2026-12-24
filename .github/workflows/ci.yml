@@ -41,6 +41,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/reader-pin-check.sh
 
+      # The two questions somebody asks about a dependency before anybody reads its code:
+      # where did it come from, and what may we do with it. The answer has to hold for all
+      # 279 of them, and a graph this size is not something anyone reads by hand twice.
+      # The self-test runs first, because a licence reader that quietly started saying yes
+      # to everything would let the review pass for the wrong reason and the graph as it
+      # stands would never show it. The bill of materials is written here too, to a
+      # throwaway path: it ships with every release, and a generator that has stopped
+      # working should fail a run on a branch rather than a release.
+      - name: Can every dependency be shipped
+        working-directory: provaneo-recorder
+        run: |
+          python3 .github/dependency-review.py --selftest
+          python3 .github/dependency-review.py
+          python3 .github/sbom.py 0.0.0-check "$RUNNER_TEMP/sbom.cdx.json"
+
       - name: Format
         working-directory: provaneo-recorder
         run: cargo fmt --check

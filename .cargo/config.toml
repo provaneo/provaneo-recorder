@@ -1,6 +1,8 @@
 # Build paths would otherwise be baked into panic messages and debug information, which
 # leaks the layout of whoever's machine did the build and makes two builds of the same
-# source differ. Remapping them is what makes a release reproducible.
+# source differ. Remapping them removes one reason for that difference. It is not a claim
+# that a build is reproducible byte for byte: nothing here has rebuilt a release and
+# compared the digests, and no page says otherwise.
 [build]
 rustflags = [
   "--remap-path-prefix=/home/runner/work=/build",

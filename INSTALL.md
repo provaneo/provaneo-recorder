@@ -63,6 +63,13 @@ Check what you downloaded before you run it:
 sha256sum -c SHA256SUMS
 ```
 
+Beside the archives on the release page there is a parts list,
+`provaneo-recorder-<version>-sbom.cdx.json`: every dependency in the build, with its
+version, its licence and where it came from, in CycloneDX form so that the usual tools can
+read it. It is there so you can answer a question about what is inside this binary, such as
+whether an advisory touches you, without cloning anything or asking us. It is covered by the
+checksums like every other file.
+
 The checksums file is signed by the release workflow through its own identity, and the
 signature sits beside it on the release page as `SHA256SUMS.sigstore.json`. To check it you
 need [cosign](https://docs.sigstore.dev/) or the sigstore CLI. Note what that signature
