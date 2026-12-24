@@ -102,8 +102,10 @@ enum Command {
         /// The caller's name, where there is only one.
         #[arg(long)]
         caller_name: Option<String>,
-        /// How much of a request body is read in order to record it. A body above this
-        /// is forwarded in full and recorded as one the gateway could not read.
+        /// How much of a request body is read in order to record it. Your rules cannot
+        /// be evaluated for a body above this, so the fail mode decides whether it is
+        /// refused or forwarded, and either way it is recorded as a call the gateway
+        /// could not read.
         #[arg(long, default_value_t = 16 * 1024 * 1024)]
         max_body_bytes: usize,
         /// How long to wait for the called agent.

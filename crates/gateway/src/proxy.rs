@@ -1078,9 +1078,11 @@ enum Read {
 
 /// Read up to the cap, then stop reading and keep what is left as a stream.
 ///
-/// A body above the cap is forwarded in full and is not recorded, because the gateway
-/// cannot write down what it has not read. The alternative, reading whatever arrives,
-/// is how a component beside somebody else's agent grows without a ceiling.
+/// A body above the cap is not understood, because the gateway will not hold what it has
+/// not read, and the fail mode then decides whether the call is refused or forwarded.
+/// Either way it is recorded, holding only what was seen: see `unread`. The alternative,
+/// reading whatever arrives, is how a component beside somebody else's agent grows
+/// without a ceiling.
 async fn read_capped(mut body: Incoming, cap: usize) -> Result<Read, String> {
     let mut collected: VecDeque<Bytes> = VecDeque::new();
     let mut total = 0usize;

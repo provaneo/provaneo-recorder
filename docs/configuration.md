@@ -51,9 +51,10 @@ recorder rather than being used. In observed mode a signature that does not chec
 not fatal: the recorder starts, says so, and records `not_evaluated` on every receipt with
 that as the reason.
 
-Until the engine ships, every receipt records `decision: not_evaluated` with a reason.
-That is the honest value. An action nobody evaluated has not been allowed, it has been
-watched.
+With no bundle configured, every receipt records `decision: not_evaluated` with that as
+the reason. That is the honest value. An action nobody evaluated has not been allowed, it
+has been watched. With a bundle, the decision in the receipt is the one the engine
+reached, beside the identifier and digest of the rules that reached it.
 
 ## `[spool]`
 

@@ -188,9 +188,11 @@ A streamed answer is read for the response and nothing else:
 | Closed before any response | `unknown` | `stream_ended_without_response` |
 | No events at all | `unknown` | `stream_carried_no_events` |
 
-What a tool was given and what it returned are the customer's, and neither appears in a
-receipt. The arguments are recorded as names and a hash; the answer is read for how the
-call went and then forgotten.
+What a tool was given and what it returned are the customer's, and the recorder puts
+neither in a receipt on its own. The arguments are recorded as names and a hash; the
+answer is read for how the call went and then forgotten. The exception is yours to make:
+a facet you declare in `recorder.toml` can be told to record part of a value or a value
+you listed. See [configuration.md](configuration.md).
 
 ## What it does not do
 
@@ -203,11 +205,16 @@ call went and then forgotten.
   call. The only headers removed are the ones that belong to one hop by RFC 9110.
 - **Read a body larger than `--max-body-bytes`** (16 MB by default), in either direction.
   A component beside somebody else's agent must not grow to fit whatever arrives, so a
-  body above the cap is not buffered and therefore not understood. A request above the cap
-  leaves no receipt, and your rules cannot be evaluated for it either, so the fail mode
-  decides what happens to it: with `fail_closed` it is refused with 413 and never reaches
-  the agent, and with `fail_open` it is forwarded in full, counted, and reported to the
-  operator as a call that went past unread. Without that, padding a request past the cap
+  body above the cap is not buffered and therefore not understood. Your rules cannot be
+  evaluated for a request above the cap, so the fail mode decides what happens to it: with
+  `fail_closed` it is refused with 413 and never reaches the agent, and with `fail_open` it
+  is forwarded in full, counted, and reported to the operator as a call that went past
+  unread. Either way it leaves a receipt holding only what was seen: the tool is `unknown`,
+  the body is marked unread, there is no fingerprint of the arguments and no argument
+  names, and the decision is `not_evaluated` with the reason naming the cap and your fail
+  mode. A refused call is recorded as failed, because this program is what failed it; a
+  forwarded one is recorded as `unknown`, because it reached the agent and nothing here
+  watched how it went. Without that, padding a request past the cap
   would be a way round the rules. An answer above the cap, which is what a tool
   that returns a file looks like, leaves a receipt whose outcome is `unknown` with
   `error_class = "answer_above_cap"`: the call was made and how it ended was not read.

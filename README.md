@@ -303,11 +303,18 @@ so by naming the option you picked. That distinction matters the first time some
 explain a gap to a third party: a receipt was lost by the policy its operator configured,
 which is a different sentence from the recorder having failed.
 
-## What it never records
+## What it does not put in a receipt
 
 No argument value, no file content, no message body, no prompt. A receipt holds the
 *names* of the arguments and the shape of the parts, never what was in them. Recording
 somebody's traffic is one thing; copying their data is another, and this does not do it.
+
+The one exception is yours to make, which is why this heading says what the recorder does
+rather than what can never happen. You may declare facets about your own arguments in
+`recorder.toml`, and two of the four kinds reveal something: `prefix` records part of a
+value and `enumerate` records a value you listed. The promise is that the recorder puts no
+value in a receipt on its own, not that no facet you declare can carry one. See
+[docs/configuration.md](docs/configuration.md).
 
 ## What a receipt looks like
 

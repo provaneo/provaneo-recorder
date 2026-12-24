@@ -137,7 +137,7 @@ handed is the caller's own behaviour.
 | `allow` | A rule permitted it and none forbade it. |
 | `deny` | A rule forbade it, or nothing matched and the bundle's default is `deny`. |
 | `allow_with_obligations` | Permitted by a rule carrying obligations. |
-| `not_evaluated` | No bundle, an unreadable bundle, an evaluation error, or nothing matched where the bundle's default is `not_evaluated`. |
+| `not_evaluated` | No bundle, an unreadable bundle, an evaluation error, a body too large for the gateway to read, or nothing matched where the bundle's default is `not_evaluated`. |
 
 A `deny` that came from a rule names the rule in `policy.matched`. A `deny` that came
 from the bundle's default names no rule and carries `reason: no_matching_policy`, so the
