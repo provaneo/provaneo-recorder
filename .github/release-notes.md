@@ -18,6 +18,70 @@ unchanged, so your application does not change. `verify` checks a receipt using 
 published reader's own code, so the answer you get is the answer anybody else gets. The
 README walks the whole thing with real output.
 
+## What is new in 0.1.7
+
+**You can now ask a question of your own records.** A receipt carries the names of a
+call's arguments and one fingerprint of all of them, and no value, which is what lets you
+hand one to an outsider. It also means a question like "how many of last month's writes
+went to the payroll folder" cannot be answered from receipts at all, because the folder is
+not in them.
+
+A selector closes that on your terms. In `recorder.toml` you declare which argument may
+contribute a fact, what it is called, and how it is reduced on the way in:
+
+```toml
+[[selector]]
+name = "size"
+from = "amount"
+transform = "bucket"
+buckets = [100, 1000]
+
+[[selector]]
+name = "account"
+from = "account_id"
+transform = "hash"
+key_file = "keys/facets.key"
+```
+
+Nothing is declared by default and nothing is recorded unless you declare it. `hash` is a
+keyed hash under a key you hold, never a bare digest, because a bare digest of an account
+number is guessed back in seconds. `bucket` records which interval a number fell in.
+Neither can be read back to a value, so `size` answers the question above while telling a
+reader nothing about any single call. `prefix` and `enumerate` are also there and both
+reveal part of the value by design: `docs/configuration.md` says which is which in those
+words rather than leaving you to find out. The configuration receipt at the start of each
+run names the facets declared and carries a digest of the declaration, so a reader can see
+when it changed, and `read` explains each facet in a sentence.
+
+**You can watch it with the tools you already run.** A `[telemetry]` section turns on two
+independent things: the recorder's own counters on an endpoint you scrape, in the text
+format a Prometheus-compatible scraper reads and on the OpenTelemetry exporter's default
+port, and one span per recorded action to an OTLP collector you name.
+
+```toml
+[telemetry]
+metrics_addr = "127.0.0.1:9464"
+otlp_endpoint = "http://127.0.0.1:4318/v1/traces"
+```
+
+Both are off until you set an address. What they carry is what a receipt carries and no
+more: a tool, an outcome, a decision, the receipt's own id, never an argument or a value,
+and no person in a span, because a trace usually lands somewhere with shorter retention
+and a wider audience than your records. A collector that is down costs the record nothing:
+spans go from their own thread, nothing is retried, and what cannot be queued is dropped
+and counted. The metric names are in `docs/configuration.md`.
+
+**A parts list travels with every release.** `provaneo-recorder-v0.1.7-sbom.cdx.json` sits
+beside the archives: every dependency in the build with its version, its licence and where
+it came from, in CycloneDX form, covered by the same checksums as everything else. It is
+there so you can answer a question about what is inside this binary, such as whether an
+advisory touches you, without cloning anything or asking us. Every run of our own checks
+also refuses a dependency that is not a published crates.io release or whose licence is
+not on a list kept in the open.
+
+Nothing else changed, and nothing you already run changes: with no `[[selector]]` and no
+`[telemetry]` in your configuration, this records exactly what 0.1.6 recorded.
+
 ## What is new in 0.1.6
 
 **The Linux downloads now start on Linux.** Up to and including 0.1.5 they needed glibc
