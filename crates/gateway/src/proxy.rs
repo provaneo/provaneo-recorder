@@ -458,12 +458,24 @@ fn unread(
                 .unwrap_or(&state.settings.run_id)
                 .to_string(),
         }),
-        outcome: json!({
-            "status": "failed",
-            "error_class": "policy",
-            "code": if refused { "refused_body_above_cap" } else { "forwarded_body_above_cap" },
-            "latency_ms": 0,
-        }),
+        // A refusal is a failure, because this gateway is what failed the call. A call
+        // that was forwarded is NOT: it went to the agent and nobody here watched how it
+        // went, and the format's word for that is `unknown`. Writing `failed` for a call
+        // that may well have succeeded would be as much an invention as guessing the
+        // tool.
+        outcome: if refused {
+            json!({
+                "status": "failed",
+                "error_class": "policy",
+                "code": "refused_body_above_cap",
+                "latency_ms": 0,
+            })
+        } else {
+            json!({
+                "status": "unknown",
+                "code": "forwarded_body_above_cap",
+            })
+        },
     };
 
     let (bundle_id, bundle_digest, bundle_version) = state

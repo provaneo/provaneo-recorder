@@ -49,7 +49,9 @@ tool is `unknown`, because it is. There is no fingerprint of the arguments and n
 argument names, because the body was never read and inventing either would be this
 program making something up. The decision is `not_evaluated`, with the reason naming the
 cause and your fail mode, beside the identifier and digest of the rules that never got to
-see the call.
+see the call. A refused call is recorded as failed, because this program is what failed
+it; a forwarded one is recorded as `unknown`, because it reached the agent and nobody here
+watched how it went.
 
 **You can check that a download came from the source you can read.** Two machines, in two
 different directories, now build each release commit and the digests are compared, so the

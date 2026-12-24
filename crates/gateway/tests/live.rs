@@ -839,6 +839,10 @@ fn a_body_too_large_to_read_is_refused_where_the_configuration_says_it_closes() 
         "nothing about the arguments may be invented: {action}"
     );
     assert_eq!(records[0]["outcome"]["code"], "refused_body_above_cap");
+    assert_eq!(
+        records[0]["outcome"]["status"], "failed",
+        "this gateway refused the call, so the call failed here"
+    );
     let decision = &watched.decisions()[0];
     assert_eq!(decision["decision"], "not_evaluated");
     assert!(
@@ -893,6 +897,10 @@ fn a_body_too_large_to_read_is_forwarded_where_the_configuration_says_it_opens()
         "a fingerprint of a body nobody read would be invented: {action}"
     );
     assert_eq!(records[0]["outcome"]["code"], "forwarded_body_above_cap");
+    assert_eq!(
+        records[0]["outcome"]["status"], "unknown",
+        "the call was forwarded and nobody here watched how it went, which is not a failure"
+    );
     assert_eq!(watched.decisions()[0]["decision"], "not_evaluated");
 
     let notes = watched.notes.lock().expect("notes").clone();
