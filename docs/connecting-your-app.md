@@ -101,10 +101,11 @@ four. If one of them does something different,
 
 A call that Claude Desktop had been set up to make on Windows was recorded and the receipt
 checks out, but it is not listed as tested and the difference is worth saying.
-Claude Desktop builds the agent name out of whatever you called the entry in that file and
-adds a prefix, so the receipt named the tool server rather than the app, at a version that
-reads like a default. Nothing in it says Claude Desktop. VS Code reports its own agent host
-at its own version, which is weak evidence of which program ran but is at least evidence.
+Claude Desktop builds the agent name out of whatever you called the entry in
+claude_desktop_config.json and adds a prefix, so the receipt named the tool server
+rather than the app, at a version that reads like a default. Nothing in it says Claude
+Desktop. VS Code reports its own agent host at its own version, which is weak evidence of
+which program ran but is at least evidence.
 Here there is none, so the honest statement is that a client in some local agent mode made
 the call. Expect that name, and do not read it as the app identifying itself.
 
