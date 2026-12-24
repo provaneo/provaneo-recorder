@@ -18,6 +18,40 @@ unchanged, so your application does not change. `verify` checks a receipt using 
 published reader's own code, so the answer you get is the answer anybody else gets. The
 README walks the whole thing with real output.
 
+## What is new in 0.1.3
+
+**The recorder now stands between two services, not only inside a pipe.** A new shape, the
+gateway, records two things the tap could never see: one agent handing work to another,
+and an app reaching its tools at a web address.
+
+```
+provaneo-recorder gateway --config recorder.toml \
+  --listen 127.0.0.1:8930 --upstream https://tools.internal
+```
+
+Both are HTTP between two services, so the recorder becomes the address the caller sends
+to, forwards every byte, passes a streamed answer back frame by frame, and writes a
+receipt for each handover and each tool call. Which of the two a request is, it reads from
+the request; there is no flag to set. Measured at 1,000 calls a second: 0.43 ms added at
+the 99th percentile, 9 MB resident, nothing dropped.
+
+Unlike the tap, a gateway CAN refuse a call, which is why it is the shape where enforced
+policy and `fail_closed` mean anything, and why `init` now asks about the shape. A tap
+that claims it can refuse is still refused, for the reason 0.1.1 gives below.
+
+One trap worth knowing before you deploy it: an A2A client sends to the address the called
+agent's card publishes, so that card has to publish the recorder's address. An app reaching
+tools at a web address has no such trap, since it connects to the address you give it.
+[docs/gateway.md](docs/gateway.md) has both.
+
+**Mac downloads, for the first time, and one of them has not been run by anybody.** The
+note further down says which and why. Nothing else about this release depends on it.
+
+`read` gained the sentences for what a gateway can record: a call whose answer was larger
+than the recorder reads, which is what a tool returning a file looks like, and two ways a
+streamed answer can end without a result. All three are recorded as `unknown`, never as a
+success or a failure, and the sentences say so.
+
 ## What is new in 0.1.2
 
 **A receipt now reads as sentences, for anybody who does not read hashes.**
@@ -66,20 +100,29 @@ Earlier releases stay published. Nothing is deleted.
 
 What is in this release: the MCP tap, recording A2A exchanges from a capture, policy
 evaluation in process against your own Cedar bundle, the signed hash chain, `verify`,
-`read`, and at-least-once delivery to a collector. Measured at 1,000 tool calls a minute
+`read`, the gateway for live handovers and for tools at a web address, and at-least-once
+delivery to a collector. Measured at 1,000 tool calls a minute
 for five minutes: 11 MB of memory, and 1.25 ms added to a call at the 99th percentile,
 with the method and the machine in docs/load.md.
 
-What is not: the sidecar, gateway and library shapes, and public anchoring of a chain,
-which is why a receipt's `inclusion` line reads `not yet anchored`.
+What is not: the sidecar and library shapes, and public anchoring of a chain, which is why
+a receipt's `inclusion` line reads `not yet anchored`.
 
 Each archive holds the binary, the documentation, the examples and the licence. The
 checksums are signed by this repository's release workflow through its own identity, so
 the signature says these bytes came from this commit and nothing more.
 
-macOS is not in this release, because GitHub gives this organisation no Mac machine.
-Build it from source with `cargo build --release`, which takes a couple of minutes.
-INSTALL.md has the steps.
+**macOS is in this release for the first time, and one of the two Mac archives has not
+been run by anybody.** Take `macos-x86_64` for an Intel Mac: it is built on an Intel Mac
+and the workflow runs it there before packaging, like every other archive. `macos-arm64`,
+for an Apple chip, is CROSS-BUILT on that same Intel machine, because GitHub gives this
+organisation Intel Mac machines and no Apple silicon. It is a real arm64 binary, checked
+for its architecture and signed ad-hoc so macOS will start it, but no machine here can run
+it, so nothing has. If you would rather not be the first, `cargo build --release` from the
+same source takes a couple of minutes and INSTALL.md has the steps.
+
+Neither Mac archive is notarised, so the first run needs `xattr -d com.apple.quarantine
+./provaneo-recorder` or one right-click and Open.
 
 The record's format, its specification and its conformance vectors live in
 <https://github.com/provaneo/provaneo-receipt>.

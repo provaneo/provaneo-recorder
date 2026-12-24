@@ -320,14 +320,14 @@ nor approve of them. See [docs/policy.md](docs/policy.md).
 ## State of the work
 
 Working today: the MCP tap, the gateway for both live A2A handovers and MCP at a web
-address, A2A from captures, policy evaluation, the signed hash chain, `verify`, and
-delivery to a collector. The tap, measured at 1,000 actions a minute for five minutes:
+address, A2A from captures, policy evaluation, the signed hash chain, `verify`, `read`,
+and delivery to a collector. The tap, measured at 1,000 actions a minute for five minutes:
 11 MB resident, about 1 millisecond added to a tool call at the 99th percentile, nothing
 dropped. The gateway, measured at 1,000 calls a second on both protocols: 9 MB resident,
 0.43 ms added at the 99th percentile, nothing dropped.
 [docs/load.md](docs/load.md) and [docs/gateway.md](docs/gateway.md) have the methods.
 
-Not built yet: the library shape; gRPC, which is the third of A2A's three bindings;
+Not built yet: the sidecar and library shapes; gRPC, which is the third of A2A's three bindings;
 public anchoring of a chain, which is why `inclusion` reads `not yet anchored`; and
 workload identity. Nothing above claims otherwise, and nothing here is a promise about a
 date.

@@ -87,6 +87,7 @@ pub fn print(receipt: &Value, report: Option<&verify::Report>) {
             })
             .filter(|joined| !joined.is_empty()),
     );
+    row("task", text(&["invocation", "task_id"]));
     row("signed with", text(&["signature", "key_id"]));
 }
 
@@ -110,7 +111,10 @@ fn setup(receipt: &Value) -> String {
         sentence.push(' ');
         sentence.push_str(match shape {
             "tap" => "It was running as a tap, which forwards every call and can never refuse one.",
-            "gateway" => "It was running as a gateway, which stands in the path of each call.",
+            "gateway" => {
+                "It was running as a gateway, which the calls were sent to rather than \
+                 passing it on the way, so unlike a tap it could refuse one."
+            }
             "sidecar" => "It was running as a sidecar.",
             _ => "Its shape is recorded below.",
         });
@@ -120,6 +124,13 @@ fn setup(receipt: &Value) -> String {
         sentence.push_str(
             "Rules were in observed mode, which watches and never intervenes, so nothing in \
              this run was blocked by them.",
+        );
+    }
+    if pick("fail_mode") == Some("failclosed") {
+        sentence.push(' ');
+        sentence.push_str(
+            "Its fail mode was closed, so a call your rules could not be evaluated for was \
+             refused rather than let through.",
         );
     }
     match pick("overflow") {
@@ -263,6 +274,19 @@ fn what_happened(receipt: &Value) -> String {
         ("unknown", Some("task_not_terminal")) => {
             "The task was still running when the answer came back, so this receipt cannot \
              say how it ended. How it ended, if it was recorded at all, is in a later one."
+        }
+        ("unknown", Some("answer_above_cap")) => {
+            "It was answered, and the answer was larger than the recorder reads, which is \
+             what a tool returning a file looks like. The call is recorded; how it ended \
+             is not, and the recorder says so rather than calling it a success."
+        }
+        ("unknown", Some("stream_ended_without_response")) => {
+            "The answer came back as a stream, and the stream ended before any result \
+             did, so whether it happened is not known."
+        }
+        ("unknown", Some("stream_carried_no_events")) => {
+            "The answer came back as a stream that carried nothing at all, so whether it \
+             happened is not known."
         }
         ("unknown", Some("task_state_unrecognised")) => {
             "The agent reported a state this recorder does not know, so whether it happened \
@@ -451,8 +475,12 @@ fn delegation(receipt: &Value) -> Option<String> {
         .and_then(|i| i.get("task_id"))
         .and_then(Value::as_str);
     let step = match (names.first(), names.get(1)) {
+        // The task id is bracketed rather than run into the sentence, because a live
+        // handover carries a UUID and a sentence that swallows one is unreadable.
         (Some(caller), Some(callee)) => match task {
-            Some(task) => format!("{caller} handed this to {callee}, as part of {task}."),
+            Some(task) => {
+                format!("{caller} handed this to {callee}, both working on one task ({task}).")
+            }
             None => format!("{caller} handed this to {callee}."),
         },
         _ => format!("It was handed on: {}.", names.join(", then ")),

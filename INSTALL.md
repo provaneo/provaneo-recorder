@@ -11,14 +11,28 @@ Download the archive for your machine from the releases page, unpack it, and run
 binary. It needs nothing installed.
 
 ```
-tar -xzf provaneo-recorder-v0.1.0-linux-x86_64.tar.gz
-cd provaneo-recorder-v0.1.0-linux-x86_64
+tar -xzf provaneo-recorder-v0.1.3-linux-x86_64.tar.gz
+cd provaneo-recorder-v0.1.3-linux-x86_64
 ./provaneo-recorder --version
 ```
 
 On Windows, unzip and run `provaneo-recorder.exe` from a terminal. It is not code signed,
 so double-clicking it shows an unknown publisher warning; running it from a terminal does
 not.
+
+On a Mac, take `macos-x86_64` for an Intel Mac and `macos-arm64` for an Apple chip. Neither
+is notarised, so the first run needs one step: `xattr -d com.apple.quarantine
+./provaneo-recorder`, or right-click and Open once. Read the note on the Apple-chip archive
+below before you rely on it.
+
+**What we have run, and what we have not.** Every archive but one is built on a machine of
+its own kind, and the release workflow runs that binary before packaging it: it prints its
+version and refuses a configuration with no fail mode, or the release fails. The Apple-chip
+archive is the exception. GitHub gives this organisation Intel Mac machines and no Apple
+silicon, so that archive is cross-built on an Intel Mac. The workflow checks it is a real
+arm64 binary and signs it ad-hoc so macOS will start it, but NOBODY HAS RUN IT, because
+there is no machine here to run it on. If it misbehaves, tell us and build from source in
+the meantime; the source is the same source every other archive is built from.
 
 Check what you downloaded before you run it:
 
@@ -34,8 +48,8 @@ from our release workflow and `sha256sum -c` ties your download to that list.
 
 ## 2. From source
 
-Needed on macOS, which has no release archive today, and fine anywhere else. It takes a
-Rust toolchain and about two minutes.
+Fine anywhere, and the surest route on an Apple-chip Mac until somebody has run the
+cross-built archive. It takes a Rust toolchain and about two minutes.
 
 The record's shape lives in its own repository and is a path dependency, so clone both
 side by side:

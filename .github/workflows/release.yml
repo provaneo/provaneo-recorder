@@ -14,6 +14,11 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # Only the cross-built leg may fail without taking the release with it: it is the one
+    # that depends on a runner this organisation has never been given, and the rest of the
+    # release must not wait on it. Its archive is then simply absent, and the release has
+    # to be read for which archives arrived rather than assumed to hold them all.
+    continue-on-error: ${{ matrix.cross_built == true }}
     # A job that hangs would otherwise sit there spending the account's compute allowance
     # until GitHub's own six-hour limit stops it.
     timeout-minutes: 30
@@ -21,10 +26,16 @@ jobs:
       # One target failing should not take the others' archives with it.
       fail-fast: false
       # Labels are pinned rather than `latest`, because a release has to be reproducible
-      # from its tag and `latest` moves. There is no macOS leg: four valid Mac labels were
-      # each refused a machine in this organisation, and an unassigned job is killed by
-      # GitHub at fifteen minutes whatever timeout is set, so a Mac leg would only make
-      # every release look half failed. macOS is build-from-source, said so in INSTALL.md.
+      # from its tag and `latest` moves.
+      #
+      # On macOS this organisation is served INTEL machines and no Apple silicon: a probe
+      # on 24 December 2026 asked for macos-latest, macos-15, macos-15-intel and
+      # macos-26-intel at once, and only macos-26-intel was given a machine, in four
+      # seconds, while the other three sat queued until GitHub killed them at fifteen
+      # minutes. So the Apple silicon archive is CROSS-BUILT on the Intel machine. It is
+      # a native arm64 binary, not an emulated one, and the steps below check its
+      # architecture and its signature, but NOTHING RUNS IT, because there is no machine
+      # here to run it on. The release notes say so in those words.
       matrix:
         include:
           - name: linux-x86_64
@@ -33,6 +44,14 @@ jobs:
           - name: linux-arm64
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+          - name: macos-x86_64
+            os: macos-26-intel
+            target: x86_64-apple-darwin
+          - name: macos-arm64
+            os: macos-26-intel
+            target: aarch64-apple-darwin
+            # The one leg built on a machine that cannot run what it builds.
+            cross_built: true
           - name: windows-x86_64
             os: windows-2025
             target: x86_64-pc-windows-msvc
@@ -73,7 +92,28 @@ jobs:
         working-directory: provaneo-recorder
         run: cargo build --release --locked -p recorder --target ${{ matrix.target }}
 
+      # An arm64 binary that macOS will not launch is worse than no download at all, and
+      # the ad-hoc signature is the part a cross-build is most likely to leave off. This
+      # checks what can be checked without running it: the right architecture, a real
+      # Mach-O, and a signature present.
+      - name: The cross-built binary is the shape it claims to be
+        if: matrix.cross_built
+        shell: bash
+        working-directory: provaneo-recorder
+        run: |
+          set -euo pipefail
+          bin="target/${{ matrix.target }}/release/provaneo-recorder"
+          file "$bin"
+          archs=$(lipo -archs "$bin")
+          echo "architectures: $archs"
+          test "$archs" = "arm64" || { echo "expected arm64, got $archs" >&2; exit 1; }
+          # Ad-hoc, because we hold no Apple certificate. It is what lets the binary start
+          # at all on Apple silicon; it is not notarisation and INSTALL.md says so.
+          codesign --sign - --force --timestamp=none "$bin"
+          codesign --verify --verbose "$bin"
+
       - name: The binary runs and refuses what it should
+        if: ${{ !matrix.cross_built }}
         shell: bash
         working-directory: provaneo-recorder
         run: |
