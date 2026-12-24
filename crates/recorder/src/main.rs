@@ -2089,6 +2089,8 @@ fn ship_settings(config: &Config) -> Result<Settings, String> {
     Ok(Settings {
         endpoint: ship.endpoint.clone(),
         token_file: ship.token_file.clone(),
+        token_endpoint: ship.token_endpoint.clone(),
+        tenant: config.tenant.id.clone(),
         batch_max_receipts: ship.batch_max_receipts,
         batch_max_bytes: ship.batch_max_bytes,
         backoff_initial_ms: ship.backoff_initial_ms,

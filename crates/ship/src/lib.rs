@@ -22,7 +22,12 @@ use cursor::Cursor;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::time::Instant;
 use transport::{Outcome, Transport};
+
+/// Renewed this long before it runs out, so that a token never expires mid-batch and a
+/// collector that is briefly unreachable has several tries before anything waits.
+const RENEW_WITH_LEFT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -31,6 +36,11 @@ pub struct Settings {
     /// rotated token is picked up without a restart and a short-lived token is the
     /// normal case rather than an upgrade.
     pub token_file: Option<PathBuf>,
+    /// Where to exchange the long-lived token for one scoped to this tenant and this
+    /// hour. Unset, the token in the file is the token that is sent.
+    pub token_endpoint: Option<String>,
+    /// Whose receipts these are, which is what a short-lived token is scoped to.
+    pub tenant: String,
     pub batch_max_receipts: usize,
     pub batch_max_bytes: usize,
     pub backoff_initial_ms: u64,
@@ -82,6 +92,15 @@ pub struct Shipper<T: Transport> {
     spool: PathBuf,
     cursor: Cursor,
     transport: T,
+    /// The short-lived token in hand, if one has been asked for. In memory only: a token
+    /// good for an hour has no business being written to disk, and a restart costs one
+    /// request.
+    held: Option<Held>,
+}
+
+struct Held {
+    token: String,
+    until: Instant,
 }
 
 impl<T: Transport> Shipper<T> {
@@ -95,6 +114,7 @@ impl<T: Transport> Shipper<T> {
             spool: spool.to_path_buf(),
             cursor,
             transport,
+            held: None,
         })
     }
 
@@ -118,7 +138,24 @@ impl<T: Transport> Shipper<T> {
             let mut attempt = 0u32;
             loop {
                 pass.attempts += 1;
-                let token = self.token()?;
+                let token = match self.token() {
+                    Ok(token) => token,
+                    Err(e) => {
+                        // The same shape as an ingest that is down, because that is what
+                        // it is: nothing can be sent yet and nothing is lost by waiting.
+                        let wait = self.settings.backoff(attempt);
+                        eprintln!(
+                            "provaneo-recorder: {e}. {} receipt{} still spooled, trying \
+                             again in {} ms.",
+                            batch.lines.len(),
+                            if batch.lines.len() == 1 { "" } else { "s" },
+                            wait.as_millis()
+                        );
+                        sleep(wait);
+                        attempt = attempt.saturating_add(1);
+                        continue;
+                    }
+                };
                 match self
                     .transport
                     .send(&self.settings.endpoint, token.as_deref(), &batch.lines)
@@ -166,12 +203,55 @@ impl<T: Transport> Shipper<T> {
         }
     }
 
-    fn token(&self) -> Result<Option<String>, String> {
-        match &self.settings.token_file {
-            None => Ok(None),
-            Some(path) => std::fs::read_to_string(path)
-                .map(|t| Some(t.trim().to_string()))
-                .map_err(|e| format!("{}: {e}", path.display())),
+    /// The token to send with the next batch.
+    ///
+    /// With no endpoint configured this is what the file holds, read before every attempt
+    /// so that anything rewriting the file renews without a restart. With an endpoint, the
+    /// file's token is the long-lived one and is exchanged for a token scoped to this
+    /// tenant and this hour, which is what goes over the wire. A failed exchange is never
+    /// answered by falling back to the long-lived token: sending that is the thing this
+    /// setting exists to stop, and a batch that waits loses nothing.
+    fn token(&mut self) -> Result<Option<String>, String> {
+        let Some(path) = self.settings.token_file.clone() else {
+            return Ok(None);
+        };
+        let on_disk = std::fs::read_to_string(&path)
+            .map(|t| t.trim().to_string())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let Some(endpoint) = self.settings.token_endpoint.clone() else {
+            return Ok(Some(on_disk));
+        };
+
+        if let Some(held) = &self.held {
+            if held.until.saturating_duration_since(Instant::now()) > RENEW_WITH_LEFT {
+                return Ok(Some(held.token.clone()));
+            }
+        }
+        match self
+            .transport
+            .exchange(&endpoint, &on_disk, &self.settings.tenant)
+        {
+            Ok(issued) => {
+                self.held = Some(Held {
+                    token: issued.token.clone(),
+                    until: Instant::now() + Duration::from_secs(issued.expires_in_secs),
+                });
+                Ok(Some(issued.token))
+            }
+            Err(e) => {
+                // A token in hand that has not run out yet is better than nothing: it is
+                // still inside its hour, and the collector will tell us if it disagrees.
+                match &self.held {
+                    Some(held) if held.until > Instant::now() => {
+                        eprintln!(
+                            "provaneo-recorder: could not renew the sending token ({e}). \
+                             Carrying on with the one in hand."
+                        );
+                        Ok(Some(held.token.clone()))
+                    }
+                    _ => Err(format!("could not get a token to send with: {e}")),
+                }
+            }
         }
     }
 
@@ -241,6 +321,8 @@ mod tests {
         Settings {
             endpoint: endpoint.into(),
             token_file: None,
+            token_endpoint: None,
+            tenant: "ten_test".into(),
             batch_max_receipts: 2,
             batch_max_bytes: 1024 * 1024,
             backoff_initial_ms: 1,
@@ -417,6 +499,89 @@ mod tests {
         let pass = shipper.ship(&mut |_| {}).expect("a pass");
         assert_eq!(pass.receipts, 2, "the two receipts, not the broken line");
         assert_eq!(shipper.cursor().last_sequence, Some(1));
+    }
+
+    /// Everything about the short-lived token, including the case that matters most: a
+    /// renewal that fails while receipts are waiting must cost nothing but time.
+    mod renewing {
+        use super::*;
+
+        fn with_endpoint(dir: &std::path::Path) -> Settings {
+            std::fs::write(dir.join("ingest.token"), "the-long-lived-token\n").expect("token");
+            Settings {
+                token_file: Some(dir.join("ingest.token")),
+                token_endpoint: Some("https://collector.invalid/v1/token".into()),
+                tenant: "acme".into(),
+                ..settings("x")
+            }
+        }
+
+        #[test]
+        fn the_batch_carries_the_short_lived_token_and_never_the_long_lived_one() {
+            let spool = spool_with(2);
+            let dir = spool.parent().expect("a directory");
+            let mut shipper =
+                Shipper::new(with_endpoint(dir), &spool, Recording::accepting()).unwrap();
+            let pass = shipper.ship(&mut |_| {}).expect("a pass");
+
+            assert_eq!(pass.receipts, 2);
+            assert_eq!(
+                shipper.transport.renewals(),
+                1,
+                "one token for the whole pass"
+            );
+            for token in shipper.transport.tokens() {
+                assert_eq!(token.as_deref(), Some("short-lived-acme-0"));
+            }
+        }
+
+        #[test]
+        fn a_renewal_that_fails_costs_time_and_no_receipts() {
+            let spool = spool_with(2);
+            let dir = spool.parent().expect("a directory");
+            let mut waits = Vec::new();
+            let mut shipper = Shipper::new(
+                with_endpoint(dir),
+                &spool,
+                Recording::renewal_failing_times(3),
+            )
+            .unwrap();
+            let pass = shipper
+                .ship(&mut |d| waits.push(d.as_millis() as u64))
+                .expect("a pass");
+
+            assert_eq!(pass.receipts, 2, "every receipt still delivered");
+            assert_eq!(
+                waits.len(),
+                3,
+                "it waited between tries rather than giving up"
+            );
+            assert_eq!(shipper.transport.renewals(), 4);
+            assert_eq!(
+                shipper.transport.tokens(),
+                vec![Some("short-lived-acme-3".to_string())],
+                "nothing was sent until there was a token to send it with"
+            );
+            assert_eq!(shipper.cursor().last_sequence, Some(1));
+        }
+
+        #[test]
+        fn with_no_endpoint_the_token_in_the_file_is_the_token_that_is_sent() {
+            let spool = spool_with(1);
+            let dir = spool.parent().expect("a directory");
+            let settings = Settings {
+                token_endpoint: None,
+                ..with_endpoint(dir)
+            };
+            let mut shipper = Shipper::new(settings, &spool, Recording::accepting()).unwrap();
+            shipper.ship(&mut |_| {}).expect("a pass");
+
+            assert_eq!(shipper.transport.renewals(), 0, "nothing was asked for");
+            assert_eq!(
+                shipper.transport.tokens(),
+                vec![Some("the-long-lived-token".to_string())]
+            );
+        }
     }
 
     #[test]

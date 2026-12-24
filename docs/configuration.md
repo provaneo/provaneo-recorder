@@ -194,6 +194,7 @@ leaving it to be inferred from a missing section.
 | `witness` | The witness, as a URL. No default: a default here would be a default to sending something somewhere. |
 | `log` | The name this history is anchored under, and the only string you choose that the witness ever sees. It need not be your company's name, and should not be. |
 | `token_file` | A file holding the bearer token, on its own line. Read before every attempt, so a rotated token needs no restart. |
+| `token_endpoint` | Optional. Where to exchange that token for one scoped to this tenant and to submitting receipts, good for an hour and renewed five minutes before it runs out. `https`, or the loopback address for a local test. A failed renewal waits and retries rather than sending the long-lived token. See docs/shipping.md. |
 | `min_receipts` | The smallest batch worth anchoring. Default 1. |
 | `max_receipts` | The largest batch sent at once. Default 1,000. |
 | `timeout_ms` | Default 10,000. |

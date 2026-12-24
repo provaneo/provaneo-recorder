@@ -187,6 +187,10 @@ pub struct ShipSection {
     /// rotated short-lived token needs no restart.
     #[serde(default)]
     pub token_file: Option<PathBuf>,
+    /// Where to exchange that token for one scoped to this tenant and good for an hour.
+    /// Unset, the token in the file is the token that is sent.
+    #[serde(default)]
+    pub token_endpoint: Option<String>,
     #[serde(default = "default_batch_receipts")]
     pub batch_max_receipts: usize,
     #[serde(default = "default_batch_bytes")]
@@ -509,6 +513,28 @@ impl Config {
                      machine. Use https, or 127.0.0.1 for a local test.",
                     ship.endpoint
                 ));
+            }
+            if let Some(endpoint) = &ship.token_endpoint {
+                if ship.token_file.is_none() {
+                    return Err(
+                        "ship.token_endpoint is set and ship.token_file is not. The long-lived \
+                         token in that file is what the recorder exchanges for a short-lived \
+                         one, so there is nothing to ask with."
+                            .into(),
+                    );
+                }
+                // The same rule as the receipts endpoint, for the same reason, and more
+                // sharply: this request carries the long-lived token.
+                if !endpoint.starts_with("https://")
+                    && !endpoint.starts_with("http://127.0.0.1")
+                    && !endpoint.starts_with("http://localhost")
+                {
+                    return Err(format!(
+                        "ship.token_endpoint is {endpoint}, which would send the long-lived \
+                         token over plain HTTP to another machine. Use https, or 127.0.0.1 \
+                         for a local test."
+                    ));
+                }
             }
         }
         if self.tenant.id.is_empty() || self.tenant.epoch.is_empty() {

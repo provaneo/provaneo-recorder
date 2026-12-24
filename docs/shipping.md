@@ -13,6 +13,7 @@ that is down costs nothing but disk.
 [ship]
 endpoint = "https://receipts.example.com/v1/receipts"
 token_file = "/etc/provaneo/ingest.token"
+# token_endpoint = "https://your-collector/v1/token"   # optional, see below
 
 batch_max_receipts = 100       # how many receipts in one request
 batch_max_bytes = 1048576      # or this many bytes, whichever comes first
@@ -29,6 +30,33 @@ the clear.
 
 `token_file` holds a bearer token on one line. It is read again before every
 attempt, so a rotated token takes effect without restarting the process.
+
+## A token that expires
+
+Set `token_endpoint` and the token in the file stops being the token that travels.
+Before each batch the recorder exchanges it for one scoped to this tenant and to
+submitting receipts, good for an hour, and renews that five minutes before it runs
+out. What goes over the wire with every batch can then do one thing for one customer
+for one hour, so a token read off a terminal, kept in a proxy's log or left in a crash
+report stops working on its own.
+
+Three things this does not do, so that nothing here is read as more than it says:
+
+- **It does not protect the long-lived token.** That still sits in `token_file` on this
+  machine and is what asks for each short-lived one. `token_endpoint` must be `https`,
+  or the loopback address for a local test, and a plain `http` endpoint on any other
+  host is refused at startup, because that request carries it.
+- **It never falls back.** If a renewal fails, the recorder waits and tries again with
+  the same backoff it uses for an unreachable collector, and the receipts stay spooled.
+  It does not send the long-lived token instead, which is the thing this setting exists
+  to stop. A token already in hand and still inside its hour is used while renewals are
+  failing.
+- **It is not stored.** The short-lived token stays in memory. A restart costs one
+  request for a new one.
+
+Your collector has to offer the exchange. `POST /v1/token` with the long-lived token
+and `{"tenant":"<your tenant>"}`, answering `{"token": "...", "expires_in": 3600}`, is
+the whole contract.
 
 ## Running it
 
