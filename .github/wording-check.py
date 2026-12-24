@@ -15,9 +15,10 @@ they become the release page, which is the most-read surface we have and the onl
 cannot be fixed by shipping a new archive. A release note may describe a correction, but
 it has to do so in its own words rather than by repeating the sentence.
 
-Comparison ignores line breaks and the `///` of a doc comment, so re-wrapping a paragraph
-cannot hide a sentence from it. That matters because re-wrapping is what ordinary editing
-does to these files.
+Comparison is over letters and digits in lower case, so re-wrapping a paragraph, bolding
+half of it, changing its capitalisation or putting it in a comment of any kind cannot hide
+a sentence from it. Each of those was a way round an earlier version of this check, found
+by somebody trying to break it rather than by running it.
 
 Add a line here whenever a published sentence is corrected. Take one away only when the
 behaviour changes back, which is a decision somebody should have to argue for.
@@ -90,13 +91,19 @@ SKIP = {"target", ".git", "node_modules", "fuzz"}
 
 
 def plainly(text: str) -> str:
-    """The text as a reader meets it: no line breaks, no doc-comment markers.
+    """The text as a reader meets it: letters and digits, lower case, one space between.
 
-    An exact match over raw bytes is defeated by a line break in the middle of the
-    sentence, which is what re-wrapping a paragraph does, and re-wrapping is ordinary
-    editing. So both sides are reduced to their words before they are compared.
+    Every round of this check closed one way round it and left the next open, because each
+    fix named one thing a reader ignores: a line break, then a doc-comment marker. A
+    reader meets `**cannot**` as cannot, `Rules` as rules, and does not meet the `#` of a
+    comment at all. So everything that is not a letter or a digit becomes a space on both
+    sides, and both sides are lowered. That settles case, emphasis, punctuation, every
+    comment marker, and the markers of whatever format we add next, at one cost worth
+    stating: a sentence quoted ABOUT a correction matches too. That is why there is an
+    exemption list with exactly one file on it, and why it is the file that ships to
+    nobody.
     """
-    return " ".join(text.replace("///", " ").replace("#!", " ").split())
+    return " ".join("".join(c if c.isalnum() else " " for c in text.lower()).split())
 
 
 def ours(root: pathlib.Path):
