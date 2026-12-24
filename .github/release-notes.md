@@ -1,8 +1,8 @@
 Connect it to your agent. It writes a signed receipt for each tool call that goes through
 it. Anyone can check that receipt offline, with no account.
 
-Download the archive for your machine, unpack it, and you have one file. Then three
-commands:
+Download the archive for your machine and unpack it. The program is one file, with the
+documentation and a few examples beside it. Then three commands:
 
 ```
 provaneo-recorder init --fail-mode open --when-full keep-oldest --for your-username

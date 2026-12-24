@@ -24,8 +24,9 @@ Five steps, three of them commands.
 
 **1. Get it.** Download the archive for your machine from
 [the latest release](https://github.com/provaneo/provaneo-recorder/releases/latest) and
-unpack it. There is one file in it, `provaneo-recorder`. Put it on your path, or call it
-by its full path below.
+unpack it. The program is one file, `provaneo-recorder`, with the documentation, the
+licence and a few examples beside it. Put it on your path, or call it by its full path
+below.
 
 **2. Set the folder up.**
 
