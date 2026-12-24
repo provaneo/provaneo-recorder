@@ -767,8 +767,9 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
                                         reader_stopped.store(true, Ordering::Relaxed);
                                         eprintln!(
                                             "provaneo-recorder: the writer cannot keep up and \
-                                             overflow is `stop`, so recording has stopped. \
-                                             Traffic is still being forwarded untouched."
+                                             overflow is `stop`, so recording has stopped. A \
+                                             tap cannot refuse a call, so the traffic is still \
+                                             being forwarded untouched."
                                         );
                                     } else if n == 1 {
                                         eprintln!(
@@ -868,16 +869,20 @@ fn init(args: InitArgs) -> Result<(), String> {
              1. What happens when your rules cannot be evaluated at all?\n\
              \x20  --fail-mode open     the action goes ahead and the receipt says the rules\n\
              \x20                       were not evaluated. Nothing is ever blocked.\n\
-             \x20  --fail-mode closed   the action is refused and the receipt says why. Only\n\
-             \x20                       with --shape gateway or sidecar, because a tap\n\
-             \x20                       cannot refuse a call. Think about it before you\n\
-             \x20                       choose it: it stops your own agents when the rules\n\
-             \x20                       cannot be read.\n\
+             \x20  --fail-mode closed   the action is refused and the receipt says why. It\n\
+             \x20                       needs a mediating shape and a policy bundle being\n\
+             \x20                       enforced, neither of which `init` writes, so set it\n\
+             \x20                       in the file once you have a bundle. Think about it\n\
+             \x20                       before you choose it: it stops your own agents when\n\
+             \x20                       the rules cannot be read.\n\
              \n\
              2. What happens when the spool fills up?\n\
              \x20  --when-full keep-oldest  new receipts are lost and the history is kept.\n\
              \x20  --when-full keep-newest  old receipts are lost and recording continues.\n\
-             \x20  --when-full stop         nothing further is recorded. Traffic is untouched.\n\
+             \x20  --when-full stop         nothing further is recorded. A tap goes on\n\
+             \x20                           forwarding, because it cannot refuse a call; a\n\
+             \x20                           gateway or sidecar refuses calls instead of\n\
+             \x20                           letting them past unrecorded.\n\
              \n\
              If you are trying this out, this is the usual pair:\n\
              \x20  provaneo-recorder init --fail-mode open --when-full keep-oldest\n"
@@ -909,7 +914,18 @@ fn init(args: InitArgs) -> Result<(), String> {
                     .into(),
             )
         }
-        "closed" => "fail_closed",
+        // And a mediating shape only refuses while it is enforcing a bundle. `init`
+        // writes no bundle, so this would write a file that does not load.
+        "closed" => {
+            return Err(
+                "`--fail-mode closed` means the call is refused when your rules cannot be \
+                 evaluated, and nothing is refused until a policy bundle is being enforced. \
+                 `init` does not write a bundle, so use `--fail-mode open` now and change \
+                 fail_mode in recorder.toml when you set policy.mode to enforced with a \
+                 bundle beside it."
+                    .into(),
+            )
+        }
         other => return Err(format!("--fail-mode is open or closed, not `{other}`")),
     };
     let overflow = match when_full.as_str() {
@@ -1158,12 +1174,18 @@ fn checked(
             receipt_core::keys::TrustRoot::from_json(&text)
                 .map_err(|e| format!("{}: {e}", root_path.display()))?,
         ),
-        Err(_) => {
-            eprintln!(
-                "provaneo-recorder: no trust root at {}, so the signature cannot be checked.",
+        // Refused, not warned past. A warning on one stream and a success code on the
+        // other is the worst of both: a person reads that nothing was checked and a
+        // script is told the receipt passed.
+        Err(e) => {
+            return Err(format!(
+                "{}: {e}\n\
+                 There is no trust root to check the signature against, so this receipt \
+                 cannot be checked at all. `init` writes that file beside the configuration \
+                 as trust-root.json; point `trust_root` in recorder.toml at it, or pass the \
+                 configuration that made these receipts.",
                 root_path.display()
-            );
-            None
+            ))
         }
     };
 
@@ -1979,6 +2001,10 @@ impl recorder_gateway::Hooks for GatewayHooks {
         decide(self.engine.as_ref(), self.fallback.as_ref(), observed)
     }
 
+    fn recording_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
     fn record(&self, observation: Observation) {
         if self.stopped.load(Ordering::Relaxed) {
             return;
@@ -1993,7 +2019,9 @@ impl recorder_gateway::Hooks for GatewayHooks {
                 self.stopped.store(true, Ordering::Relaxed);
                 eprintln!(
                     "provaneo-recorder: the writer cannot keep up and overflow is `stop`, so \
-                     recording has stopped. Traffic is still being forwarded untouched."
+                     recording has stopped. This shape stands in the path of the traffic, so \
+                     it is refusing calls rather than letting them past unrecorded. Restart \
+                     it once the spool has been shipped or moved aside."
                 );
             } else if n == 1 {
                 eprintln!(

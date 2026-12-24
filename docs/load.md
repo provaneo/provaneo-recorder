@@ -55,7 +55,8 @@ second here. Above that, the queue between the hot path and the writer fills.
 **What happens then is the point.** The queue is bounded, so a flood cannot be absorbed as
 memory. When it is full the recorder follows the overflow policy you chose: with
 `drop_newest` or `drop_oldest` the observation is dropped and counted, and with `stop`
-recording stops and traffic keeps flowing untouched. Either way the hot path never blocks,
+recording stops, after which a tap goes on forwarding and a gateway or sidecar refuses
+calls rather than let them past unrecorded. Either way the hot path never blocks,
 because recording an action must never slow it down.
 
 An earlier version used an unbounded queue and reached 77 MB under the same flood. That is

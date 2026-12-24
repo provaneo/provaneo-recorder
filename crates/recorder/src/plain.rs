@@ -160,10 +160,13 @@ fn setup(receipt: &Value) -> String {
             " If the store had filled up, recording would have continued and the oldest \
              receipts would have been lost.",
         ),
-        Some("stop") => sentence.push_str(
-            " If the store had filled up, recording would have stopped altogether, with the \
-             traffic itself untouched.",
-        ),
+        Some("stop") => sentence.push_str(if pick("shape") == Some("tap") {
+            " If the store had filled up, recording would have stopped altogether. A tap \
+             cannot refuse a call, so the traffic itself would have carried on."
+        } else {
+            " If the store had filled up, recording would have stopped altogether and this \
+             recorder would have refused calls rather than let them past unrecorded."
+        }),
         _ => {}
     }
     let declared: Vec<&str> = selectors

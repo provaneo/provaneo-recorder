@@ -110,6 +110,13 @@ pub trait Hooks: Send + Sync + 'static {
     fn record(&self, observation: Observation);
     /// Something the operator should read, in one line.
     fn note(&self, note: &str);
+    /// Whether recording has stopped for good, which only `overflow = "stop"` causes. A
+    /// mediating shape stops forwarding when it can no longer record: that is what the
+    /// operator chose that setting for, and the alternative is traffic going past with
+    /// nothing written about it.
+    fn recording_stopped(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Default)]
@@ -126,6 +133,8 @@ pub struct Counters {
     pub refused: AtomicU64,
     /// Calls the upstream agent could not be reached for.
     pub unreachable: AtomicU64,
+    /// Requests refused because recording had stopped.
+    pub refused_not_recording: AtomicU64,
 }
 
 /// Run until the process is asked to stop. Returns what went past.
