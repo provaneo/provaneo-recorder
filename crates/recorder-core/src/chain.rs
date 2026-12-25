@@ -79,7 +79,7 @@ pub struct Recorded {
 
 impl Chain {
     pub fn open(config: &Config) -> Result<Self, String> {
-        let key = Key::load(&config.tenant.private_key, &config.key_id())?;
+        let key = Key::load(config.signing_key()?, &config.key_id())?;
         let spool = Spool::open(
             &config.spool.path,
             config.spool.max_bytes,

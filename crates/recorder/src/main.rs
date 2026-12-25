@@ -227,6 +227,18 @@ enum Command {
         config: PathBuf,
         /// A single receipt. Without this, the newest receipt in the spool is checked.
         receipt: Option<PathBuf>,
+        /// The trust root to check the signature against, when you are checking a receipt
+        /// somebody sent you and have no configuration of theirs.
+        #[arg(long)]
+        trust_root: Option<PathBuf>,
+        /// The checkpoint the receipt's anchor names, so that inclusion can be proved
+        /// rather than only recomputed. The output asks for this file by name.
+        #[arg(long)]
+        checkpoint: Option<PathBuf>,
+        /// A chain segment covering this receipt, in place of the spool: a JSON array, or
+        /// one receipt a line, as the spool itself is written.
+        #[arg(long)]
+        chain: Option<PathBuf>,
     },
     /// The same receipt and the same checks, written out in plain words.
     Read {
@@ -235,6 +247,18 @@ enum Command {
         config: PathBuf,
         /// A single receipt. Without this, the newest receipt in the spool is read.
         receipt: Option<PathBuf>,
+        /// The trust root to check the signature against, when you are reading a receipt
+        /// somebody sent you and have no configuration of theirs.
+        #[arg(long)]
+        trust_root: Option<PathBuf>,
+        /// The checkpoint the receipt's anchor names, so that inclusion can be proved
+        /// rather than only recomputed.
+        #[arg(long)]
+        checkpoint: Option<PathBuf>,
+        /// A chain segment covering this receipt, in place of the spool: a JSON array, or
+        /// one receipt a line.
+        #[arg(long)]
+        chain: Option<PathBuf>,
     },
     /// Write a trust-root/v1 document naming a key made by keygen, so that a reader
     /// checking your receipts knows which key signed them and when it was valid.
@@ -406,8 +430,32 @@ fn run() -> Result<(), String> {
             principal,
             force,
         }),
-        Command::Verify { config, receipt } => verify_cmd(&config, receipt.as_deref()),
-        Command::Read { config, receipt } => read_cmd(&config, receipt.as_deref()),
+        Command::Verify {
+            config,
+            receipt,
+            trust_root,
+            checkpoint,
+            chain,
+        } => verify_cmd(&Checking {
+            config: config.clone(),
+            receipt,
+            trust_root,
+            checkpoint,
+            chain,
+        }),
+        Command::Read {
+            config,
+            receipt,
+            trust_root,
+            checkpoint,
+            chain,
+        } => read_cmd(&Checking {
+            config: config.clone(),
+            receipt,
+            trust_root,
+            checkpoint,
+            chain,
+        }),
         Command::TrustRoot {
             public_key,
             key_id,
@@ -1136,11 +1184,18 @@ fn epoch_window(epoch: &str) -> (String, String) {
 
 /// Checks a receipt with the same code the published reader uses, so the answer here and
 /// the answer anybody else gets are the same answer.
-fn verify_cmd(
-    config_path: &std::path::Path,
-    receipt: Option<&std::path::Path>,
-) -> Result<(), String> {
-    let (_, report) = checked(config_path, receipt)?;
+/// What a check was given to work from. A receipt somebody sends you arrives with
+/// neither a spool nor a configuration, so each of these stands on its own.
+struct Checking {
+    config: PathBuf,
+    receipt: Option<PathBuf>,
+    trust_root: Option<PathBuf>,
+    checkpoint: Option<PathBuf>,
+    chain: Option<PathBuf>,
+}
+
+fn verify_cmd(asked: &Checking) -> Result<(), String> {
+    let (_, report) = checked(asked)?;
     report::print(&report);
     if report.passed() {
         Ok(())
@@ -1151,11 +1206,8 @@ fn verify_cmd(
 
 /// The same receipt and the same checks as `verify`, said in sentences. It exits the same
 /// way, because a receipt that fails its checks must not read as reassuring prose.
-fn read_cmd(
-    config_path: &std::path::Path,
-    receipt: Option<&std::path::Path>,
-) -> Result<(), String> {
-    let (one, report) = checked(config_path, receipt)?;
+fn read_cmd(asked: &Checking) -> Result<(), String> {
+    let (one, report) = checked(asked)?;
     plain::print(&one.value, Some(&report));
     if report.passed() {
         Ok(())
@@ -1179,21 +1231,51 @@ fn trust_root_path(config_path: &std::path::Path, config: &Config) -> std::path:
 /// Finds the receipt both commands work on and checks it. One path, so the two can never
 /// disagree about what was checked or which receipt it was.
 fn checked(
-    config_path: &std::path::Path,
-    receipt: Option<&std::path::Path>,
+    asked: &Checking,
 ) -> Result<(receipt_core::receipt::Receipt, receipt_core::verify::Report), String> {
-    let config = Config::load(config_path)?;
-    let spool = config.spool.path.clone();
-    let root_path = trust_root_path(config_path, &config);
+    // A receipt that arrives by itself is the ordinary case for a reader: they were sent
+    // one file. So a named receipt is checked on its own terms, and the configuration and
+    // the spool are read only where they exist and can say something about it.
+    let named = asked.receipt.is_some();
+    let config = match Config::load(&asked.config) {
+        Ok(config) => Some(config),
+        Err(e) => {
+            match (named, asked.trust_root.is_some()) {
+                (true, true) => None,
+                // Somebody sent this person a receipt and nothing else. Saying only that
+                // recorder.toml is missing leaves them looking for a file they were never
+                // given, so the way through is named here.
+                (true, false) => {
+                    return Err(format!(
+                        "{e}\nTo check a receipt without a configuration of the recorder \
+                         that wrote it, pass the published trust root with --trust-root, \
+                         and a chain segment with --chain if you have one."
+                    ))
+                }
+                (false, _) => return Err(e),
+            }
+        }
+    };
 
-    let segment = read_segment(&spool)?;
-    if segment.is_empty() {
-        return Err(format!(
-            "{}: no receipts yet. Record something first.",
-            spool.display()
-        ));
+    // The chain check compares a receipt against the run it came from, so it means
+    // nothing without that run. Absent, it is reported as not checked rather than
+    // refused: a receipt is no less valid for having been sent on its own.
+    let segment = match asked.chain.as_deref() {
+        Some(path) => read_segment(path)?,
+        None => match config.as_ref() {
+            Some(config) => read_segment(&config.spool.path).unwrap_or_default(),
+            None => Vec::new(),
+        },
+    };
+    if segment.is_empty() && !named {
+        let spool = config
+            .as_ref()
+            .map(|c| c.spool.path.display().to_string())
+            .unwrap_or_default();
+        return Err(format!("{spool}: no receipts yet. Record something first."));
     }
-    let one = match receipt {
+
+    let one = match asked.receipt.as_deref() {
         Some(path) => {
             let text =
                 std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -1203,6 +1285,11 @@ fn checked(
         None => segment.last().expect("not empty").clone(),
     };
 
+    let root_path = match (asked.trust_root.as_deref(), config.as_ref()) {
+        (Some(path), _) => path.to_path_buf(),
+        (None, Some(config)) => trust_root_path(&asked.config, config),
+        (None, None) => unreachable!("no configuration is only reached with a trust root"),
+    };
     let trust_root = match std::fs::read_to_string(&root_path) {
         Ok(text) => Some(
             receipt_core::keys::TrustRoot::from_json(&text)
@@ -1216,18 +1303,30 @@ fn checked(
                 "{}: {e}\n\
                  There is no trust root to check the signature against, so this receipt \
                  cannot be checked at all. `init` writes that file beside the configuration \
-                 as trust-root.json; point `trust_root` in recorder.toml at it, or pass the \
-                 configuration that made these receipts.",
+                 as trust-root.json; point `trust_root` in recorder.toml at it, pass it with \
+                 --trust-root, or pass the configuration that made these receipts.",
                 root_path.display()
             ))
         }
     };
 
+    let checkpoint = match asked.checkpoint.as_deref() {
+        Some(path) => {
+            let text =
+                std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Some(
+                serde_json::from_str::<receipt_core::anchor::Checkpoint>(&text)
+                    .map_err(|e| format!("{}: {e}", path.display()))?,
+            )
+        }
+        None => None,
+    };
+
     let report = receipt_core::verify::verify(&receipt_core::verify::Inputs {
         receipt: &one,
         trust_root: trust_root.as_ref(),
-        segment: Some(&segment),
-        checkpoint: None,
+        segment: (!segment.is_empty()).then_some(&segment),
+        checkpoint: checkpoint.as_ref(),
     });
     Ok((one, report))
 }
@@ -1237,6 +1336,18 @@ fn read_segment(path: &std::path::Path) -> Result<Vec<receipt_core::receipt::Rec
         Ok(text) => text,
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
+    // A segment is written one receipt a line in the spool and as a JSON array by the
+    // reader's own vectors. Both are read here, because a person checking a receipt has
+    // whichever of the two they were sent.
+    if let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(&text) {
+        return items
+            .into_iter()
+            .map(|item| {
+                receipt_core::receipt::Receipt::from_json(&item.to_string())
+                    .map_err(|e| format!("{}: {e}", path.display()))
+            })
+            .collect();
+    }
     text.lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
@@ -1653,7 +1764,7 @@ fn unevaluated(reason: &str) -> Decision {
 /// first thing a run would refuse to start without.
 fn readable(config_path: &std::path::Path, config: &Config) -> Result<(), String> {
     config.selectors()?;
-    recorder_core::sign::Key::load(&config.tenant.private_key, &config.key_id())?;
+    recorder_core::sign::Key::load(config.signing_key()?, &config.key_id())?;
     let root = trust_root_path(config_path, config);
     let text = std::fs::read_to_string(&root).map_err(|e| {
         format!(

@@ -115,7 +115,11 @@ pub struct TenantSection {
     pub id: String,
     /// The key epoch, as it appears after the slash in `key_id`.
     pub epoch: String,
-    pub private_key: PathBuf,
+    /// Where the signing key lives. Absent is allowed, because checking a receipt needs
+    /// no key at all and a configuration handed to somebody for checking should not have
+    /// to name a private file they will never hold. Anything that signs asks for it
+    /// through `signing_key`, which refuses by name rather than reading `None`.
+    pub private_key: Option<PathBuf>,
     /// Where the trust root for this tenant's keys lives, so `verify` can find it without
     /// being told. Optional, because a recorder does not need it to record.
     pub trust_root: Option<PathBuf>,
@@ -403,7 +407,9 @@ impl Config {
                 *path = base.join(&*path);
             }
         }
-        beside(base, &mut self.tenant.private_key);
+        if let Some(key) = self.tenant.private_key.as_mut() {
+            beside(base, key);
+        }
         beside(base, &mut self.spool.path);
         for path in [
             self.tenant.trust_root.as_mut(),
@@ -843,6 +849,21 @@ impl Config {
 
     pub fn key_id(&self) -> String {
         format!("{}/{}", self.tenant.id, self.tenant.epoch)
+    }
+
+    /// The signing key, for the one thing that needs it. Recording signs; checking does
+    /// not, so this refuses here with a sentence naming the field rather than letting a
+    /// missing key surface as an unreadable path somewhere further in.
+    pub fn signing_key(&self) -> Result<&std::path::Path, String> {
+        match self.tenant.private_key.as_deref() {
+            Some(path) => Ok(path),
+            None => Err(format!(
+                "this configuration names no signing key, so it cannot write receipts. \
+                 Add `private_key` to [tenant] naming the key for {}, or run `init` to \
+                 make one. Checking receipts needs no key and works without it.",
+                self.key_id()
+            )),
+        }
     }
 }
 

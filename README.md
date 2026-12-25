@@ -210,6 +210,13 @@ and it is not this binary:
 provaneo verify receipt.json --trust-root trust-root.json
 ```
 
+This binary takes the same flags for the same job, so whichever of the two somebody has in
+front of them, the command in that output is the command that works:
+
+```
+provaneo-recorder verify receipt.json --trust-root trust-root.json
+```
+
 Your signing key never leaves your folder, and no part of checking a receipt involves us.
 
 Be plain about what that proves. A trust root handed over by the same party that handed
