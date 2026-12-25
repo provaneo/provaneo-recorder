@@ -1,6 +1,7 @@
 # Provaneo recorder
 
-A signed, checkable record of what your agent did, written as it happens.
+An audit trail for AI agent actions: a signed, checkable record of what your agent did,
+written as it happens.
 Free and open source, Apache-2.0. No account, no key from us, no network call.
 You need five minutes and an agent that calls tools over
 [MCP](https://modelcontextprotocol.io).
@@ -11,7 +12,8 @@ else, next week, that your account of it is the real one.
 
 The tool it called probably wrote a log line. That line says what the tool did. It does not
 say which agent asked, who the agent was acting for, what it was allowed to do at that
-moment, or whether a word of the record has been changed since.
+moment, or whether a word of the record has been changed since. An audit log you can edit
+without anybody noticing answers the first question and none of the rest.
 
 **Connect it to your agent. It writes a signed receipt for each tool call that goes through
 it. Anyone can check that receipt offline, with no account.**
@@ -232,7 +234,7 @@ signed it, so a window that ended with the month would make every later receipt 
 own check and look like tampering. Rotating is a new epoch and a new key; receipts signed
 under an earlier epoch stay checkable, because the trust root keeps it.
 
-## Where it sits
+## Where it sits: recording MCP and A2A tool calls
 
 The default shape is a **tap**. It starts your tool server and forwards every message in
 both directions, in both cases unchanged, and it has no way to refuse an action: there is
@@ -265,7 +267,11 @@ enforced policy and `fail_closed` mean anything, and why `init` asks that questi
 separately. Added round trip at 1,000 handovers a minute, the same rate as the tap's
 figure above: 1.15 ms at the 99th percentile, 9 MB resident. See [docs/gateway.md](docs/gateway.md).
 
+A gateway needs a configuration of its own, because the `init` in the quickstart writes one
+for the tap and the recorder refuses to run a tap's configuration here.
+
 ```
+provaneo-recorder init --shape gateway --fail-mode open --when-full keep-oldest --for your-username
 provaneo-recorder gateway --config recorder.toml \
   --listen 127.0.0.1:8930 --upstream https://tools.internal
 ```
