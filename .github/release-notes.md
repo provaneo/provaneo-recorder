@@ -16,7 +16,7 @@ provaneo-recorder verify
 
 Or `provaneo-recorder read` in place of the last one, for the same receipt in sentences.
 
-`init` sets the folder up and asks for the two choices that have no default anywhere in this product. `tap` starts your tool server itself and passes every message through unchanged, so your application does not change. `verify` checks a receipt using the published reader's own code, so the answer you get is the answer anybody else gets. The README walks the whole thing with real output.
+`init` sets the folder up and asks for the two choices that have no default anywhere in this product. `tap` starts your tool server itself and passes every message through unchanged, so your application does not change. `verify` is built from the published reader, so the answer you get is the answer anybody else gets; this release was built against the reader's v0.1.12. The README walks the whole thing with real output.
 
 ## The files in this release
 
@@ -37,6 +37,12 @@ There is no Mac archive in this release. On a Mac, build from source, which is o
 ## What is new in 0.1.12
 
 **Eleven sentences in the guides now say what the program does.** Each was true when it was written and was left behind by a change: the guide said a call too large to read leaves no receipt, when it leaves one in both fail modes; the help for the body cap named only one of the two things that can happen to such a call; the configuration guide still said the policy engine had not shipped; the quickstart sent a reader to a guide for why naming a different person per request was impossible, which that guide says is possible with a gateway; and the README said no argument value is ever recorded, when a facet you declare yourself can record part of one. The honest sentence, which the configuration guide already carried, is that the recorder puts no value in a receipt on its own.
+
+**A receipt somebody sends you can now be checked on its own.** `verify` asked for a configuration file, a recording with something in it and a trust root even when it was handed a single receipt, which are three things the person who was sent one file does not have, so the one check this product invites a stranger to make was the one it refused. A named receipt is now checked on its own terms: pass `--trust-root` with the published trust root, `--chain` if you were also sent the run it came from, and `--checkpoint` if the receipt is anchored. Where there is no run to compare it against, the chain reports that it was not checked rather than refusing, because a receipt is no less valid for having been sent by itself.
+
+**The three options that output asks for now exist here.** The checks come from the published reader, whose own command takes `--trust-root`, `--chain` and `--checkpoint`, and whose notes tell you to pass them. This program printed that advice and then answered `unexpected argument` to all three, so a reader following our own instructions argued with the tool that gave them. The names and meanings are the reader's, so the command in the output is the command that works whichever of the two downloads somebody has.
+
+**Checking a receipt no longer asks for a signing key.** `recorder.toml` would not load at all without a `private_key` line, even for `verify`, and the file it named never had to exist: a configuration handed to somebody for checking had to name a private file they would never hold. That field is optional now. Recording still needs it, and says which field is missing and which key it was looking for, rather than failing further in on a path nobody wrote.
 
 **`trust-root` describes itself.** The command had no description at all and every one of its flags was undescribed, while `init`'s description opened with a sentence about `trust-root`.
 

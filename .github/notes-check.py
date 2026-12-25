@@ -66,6 +66,31 @@ def unwrapped(notes: str) -> None:
         previous = "" if not stripped or stripped.startswith(("#", "-", "*", ">", "|", "<")) else stripped
 
 
+def reader_tag(notes: str, notes_path: pathlib.Path) -> None:
+    """The reader version the notes claim must be the one the workflows check out.
+
+    The notes say which version of the published reader this release was built from,
+    because the binary cannot show that and a person checking our strongest claim about
+    `verify` has nothing else to go on. A sentence like that rots the moment somebody
+    moves the pin, and it rots silently, so the two are compared here.
+    """
+    claimed = re.findall(r"built against the reader's (v[0-9]+(?:\.[0-9]+)*)", notes)
+    if not claimed:
+        return
+    root = notes_path.parent.parent
+    pinned = set()
+    for workflow in sorted((root / ".github" / "workflows").glob("*.yml")):
+        text = workflow.read_text(encoding="utf-8")
+        for ref in re.findall(r"repository: provaneo/provaneo-receipt\s*\n\s*ref: (\S+)", text):
+            pinned.add(ref)
+    wrong = {tag for tag in claimed if {tag} != pinned}
+    if wrong:
+        sys.exit(
+            f"the notes say this release was built against the reader's {', '.join(sorted(wrong))}, "
+            f"and the workflows check out {', '.join(sorted(pinned)) or 'nothing'}"
+        )
+
+
 def newest_section(notes: str, version: str) -> None:
     """The newest `What is new in X` heading must be the version being published.
 
@@ -93,6 +118,7 @@ def main() -> None:
     notes = pathlib.Path(notes_path).read_text(encoding="utf-8")
     unwrapped(notes)
     newest_section(notes, version)
+    reader_tag(notes, pathlib.Path(notes_path))
     names = listed(notes, version)
     present = sorted(p.name for p in directory.iterdir() if p.is_file())
 

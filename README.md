@@ -196,9 +196,12 @@ is where a reader is most likely to assume too much:
 
 ## Anybody can check it, not just you
 
-`verify` is not our own opinion of the receipt. It runs the same code as the published
-reader in [provaneo-receipt](https://github.com/provaneo/provaneo-receipt), so the answer
-you get here and the answer a customer, an auditor or a stranger gets are the same answer.
+`verify` is not our own opinion of the receipt. It is built from the published reader in
+[provaneo-receipt](https://github.com/provaneo/provaneo-receipt), at the version these
+release notes name, so the answer you get here and the answer a customer, an auditor or a
+stranger gets are the same answer. The binary cannot show you which version of the reader
+is inside it, so if that matters to you, check the receipt with the reader's own download
+as well: it is the same check, run by a program we did not build for you.
 
 To let somebody else check a receipt, send them the receipt, the `trust-root.json` that
 `init` wrote, and nothing else. That file holds public keys only. They check it with the
