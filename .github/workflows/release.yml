@@ -80,7 +80,7 @@ jobs:
           # is told to download, and the step that runs the published reader against a
           # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.12
+          ref: v0.1.14
           path: provaneo-receipt
 
       # The first step after checkout, deliberately. A tag that disagrees with the crate
@@ -433,7 +433,7 @@ jobs:
           # is told to download, and the step that runs the published reader against a
           # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.12
+          ref: v0.1.14
           path: provaneo-receipt
 
       - uses: docker/login-action@v3

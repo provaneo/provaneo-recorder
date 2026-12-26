@@ -1528,7 +1528,7 @@ dependencies = [
 
 [[package]]
 name = "receipt-core"
-version = "0.1.12"
+version = "0.1.14"
 dependencies = [
  "base64 0.22.1",
  "p256",

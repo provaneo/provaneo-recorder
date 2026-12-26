@@ -16,7 +16,7 @@ provaneo-recorder verify
 
 Or `provaneo-recorder read` in place of the last one, for the same receipt in sentences.
 
-`init` sets the folder up and asks for the two choices that have no default anywhere in this product. `tap` starts your tool server itself and passes every message through unchanged, so your application does not change. `verify` is built from the published reader, so the answer you get is the answer anybody else gets; this release was built against the reader's v0.1.12. The README walks the whole thing with real output.
+`init` sets the folder up and asks for the two choices that have no default anywhere in this product. `tap` starts your tool server itself and passes every message through unchanged, so your application does not change. `verify` is built from the published reader, so the answer you get is the answer anybody else gets; this release was built against the reader's v0.1.14. The README walks the whole thing with real output.
 
 ## The files in this release
 
