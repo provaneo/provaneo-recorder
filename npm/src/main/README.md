@@ -2,8 +2,18 @@
 
 A signed, checkable record of what your agent did, written as it happens.
 Free and open source, Apache-2.0. No account, no key from us, no network call.
-You need five minutes and an agent that calls tools over
-[MCP](https://modelcontextprotocol.io).
+
+An agent is a program you gave a job to, that uses tools on its own to get it done. A tool
+call is one thing the agent actually did with a tool: sent a message, moved a file, made a
+refund. This package installs one program. It sits between your agent and its tools, and
+writes down each call that passes through it.
+
+Each call it writes down becomes a receipt: one record of one tool call. A receipt is
+signed, which means stamped with a key that only you hold, so a later change to the record
+shows up.
+
+You do not need an agent of your own to try this. The package carries a small tool server
+you can point the recorder at, and step 2 names it.
 
 The tool your agent called probably wrote a log line. That line says what the tool did. It
 does not say which agent asked, who the agent was acting for, what it was allowed to do at
