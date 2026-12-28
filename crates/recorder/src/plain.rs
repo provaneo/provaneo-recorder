@@ -2,8 +2,8 @@
 //!
 //! The receipt itself is the record and does not change here. This only reads one and says
 //! what it says, in sentences, including the three things it cannot say: the person was
-//! declared and not authenticated, an observed rule stopped nothing, and the values that
-//! were passed are not in the record at all.
+//! declared and not authenticated, an observed rule stopped nothing, and the recorder puts
+//! no value a call passed into a receipt on its own.
 
 use receipt_core::verify;
 use serde_json::Value;
@@ -52,10 +52,11 @@ pub fn print(receipt: &Value, report: Option<&verify::Report>) {
     if let Some(sentence) = delegation(receipt) {
         para(&sentence);
     }
-    if let Some(sentence) = hidden_values(receipt) {
+    let facets = declared_facets(receipt);
+    if let Some(sentence) = hidden_values(receipt, facets.is_some()) {
         para(&sentence);
     }
-    if let Some(sentence) = declared_facets(receipt) {
+    if let Some(sentence) = facets {
         para(&sentence);
     }
     if let Some(report) = report {
@@ -593,8 +594,10 @@ fn declared_facets(receipt: &Value) -> Option<String> {
     };
     Some(format!(
         "Whoever set this recorder up also asked it to record {} about this call, worked out \
-         from what the call passed rather than copied from it: {joined}. Which argument each \
-         one comes from, and how it was reduced, is written in the configuration receipt at \
+         from what the call passed: {joined}. A facet can hold part of a value, or the value \
+         itself where it matches a list the configuration gives, so this is the one place a \
+         receipt carries anything a call passed. Which argument each one comes from, and \
+         how it was worked out, is written in the configuration receipt at \
          the start of the run, so a reader can see what was declared without being told.",
         match listed.len() {
             1 => "one fact".to_string(),
@@ -603,7 +606,14 @@ fn declared_facets(receipt: &Value) -> Option<String> {
     ))
 }
 
-fn hidden_values(receipt: &Value) -> Option<String> {
+/// What the call passed, and what the receipt does and does not hold of it.
+///
+/// `declared` says whether the next paragraph will name facets. It changes the sentence
+/// because a facet can be part of a value: `prefix` keeps the first characters of one and
+/// `enumerate` keeps it whole when it matches a declared list. Saying the values are never
+/// in a receipt would then be false in the one receipt where it matters, so where facets
+/// exist this paragraph names the exception rather than denying it.
+fn hidden_values(receipt: &Value, declared: bool) -> Option<String> {
     let action = receipt.get("action")?;
     let names: Vec<&str> = action
         .get("argument_names")
@@ -617,11 +627,16 @@ fn hidden_values(receipt: &Value) -> Option<String> {
 
     let (listed, those) = match names.len() {
         0 => {
-            return Some(
+            return Some(if declared {
+                "What was passed to the tool is not in this receipt, apart from the facts \
+                 named in the paragraph below. There is also a fingerprint of it, which can \
+                 confirm a value somebody already has and can never reveal one."
+                    .to_string()
+            } else {
                 "What was passed to the tool is not in this receipt. Only a fingerprint of it \
-             is, which can confirm a value somebody already has and can never reveal one."
-                    .to_string(),
-            )
+                 is, which can confirm a value somebody already has and can never reveal one."
+                    .to_string()
+            })
         }
         1 => (format!("one thing, called {}", names[0]), "that was"),
         _ => (
@@ -634,12 +649,22 @@ fn hidden_values(receipt: &Value) -> Option<String> {
             "those were",
         ),
     };
-    Some(format!(
-        "The call passed {listed}. What {those} set to is not in this receipt, and never \
-         will be: receipts record the names, never the values, so this cannot tell you \
-         which file, which account or how much. The fingerprint below can confirm a value \
-         somebody already has, and can never reveal one."
-    ))
+    Some(if declared {
+        format!(
+            "The call passed {listed}. What {those} set to is not in this receipt, apart \
+             from the facts whoever set this recorder up asked for, which are in the \
+             paragraph below. The recorder puts no value in a receipt on its own. The \
+             fingerprint below can confirm a value somebody already has, and can never \
+             reveal one."
+        )
+    } else {
+        format!(
+            "The call passed {listed}. What {those} set to is not in this receipt: the \
+             recorder puts no value in a receipt on its own, so this cannot tell you which \
+             file, which account or how much. The fingerprint below can confirm a value \
+             somebody already has, and can never reveal one."
+        )
+    })
 }
 
 /// The banner for a receipt that failed its checks, and the first thing printed.

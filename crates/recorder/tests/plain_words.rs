@@ -71,7 +71,7 @@ fn a_receipt_reads_as_sentences_and_says_what_it_cannot_tell_you() {
         "a decision that was never made must not read as an approval: {said}"
     );
     assert!(
-        said.contains("receipts record the names"),
+        said.contains("the recorder puts no value in a receipt on its own"),
         "what the receipt cannot tell you: {said}"
     );
     assert!(
@@ -185,5 +185,56 @@ fn the_setup_note_is_not_read_as_an_action() {
     assert!(
         said.contains("Rules were in observed mode"),
         "observed mode must be stated where it was chosen: {said}"
+    );
+}
+
+/// A receipt that carries a declared facet must not be described with the sentence used
+/// for one that carries none. `prefix` keeps the first characters of a value literally, so
+/// output claiming the values are never in a receipt would be denying, in sentences meant
+/// for somebody who cannot read the JSON, the one disclosure the receipt really holds.
+#[test]
+fn a_declared_facet_is_named_as_the_exception_rather_than_denied() {
+    let dir = session(
+        "facets",
+        "../recorder-core/fixtures/mcp/01-tool-call-succeeded.json",
+    );
+    let config = dir.join("recorder.toml");
+    let mut text = std::fs::read_to_string(&config).expect("the configuration");
+    text.push_str(
+        "\n[[selector]]\nname = \"folder\"\nfrom = \"path\"\ntransform = \"prefix\"\nlength = 6\n",
+    );
+    std::fs::write(&config, text).expect("the configuration is written");
+
+    // Record again, so a receipt in the run carries the facet.
+    let out = recorder()
+        .arg("replay")
+        .arg("--config")
+        .arg(&config)
+        .arg("../recorder-core/fixtures/mcp/01-tool-call-succeeded.json")
+        .output()
+        .expect("replay runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let said = String::from_utf8_lossy(&read(&dir).stdout).to_string();
+    assert!(
+        said.contains("also asked it to record"),
+        "the facet itself is described: {said}"
+    );
+    assert!(
+        said.contains("apart from the facts"),
+        "the paragraph above names the exception: {said}"
+    );
+    assert!(
+        !said.contains("cannot tell you which file"),
+        "a receipt holding part of the path must not say it cannot tell you which file: \
+         {said}"
+    );
+    assert!(
+        !said.contains("never the values"),
+        "no absolute claim about values survives anywhere in the output: {said}"
     );
 }

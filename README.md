@@ -278,9 +278,9 @@ No rules were set up, so nothing was evaluated and nothing was blocked. This rec
 records what happened, not whether it was allowed.
 
 The call passed 2 things, called contents and path. What those were set to is not in
-this receipt, and never will be: receipts record the names, never the values, so
-this cannot tell you which file, which account or how much. The fingerprint below
-can confirm a value somebody already has, and can never reveal one.
+this receipt: the recorder puts no value in a receipt on its own, so this cannot
+tell you which file, which account or how much. The fingerprint below can confirm a
+value somebody already has, and can never reveal one.
 
 Nothing in this receipt has been changed since it was signed. It also sits in an
 unbroken run with the receipts around it, so none between them has been removed.

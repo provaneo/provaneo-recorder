@@ -80,6 +80,18 @@ RETIRED = [
         ["docs/reproducing-a-build.md"],
         "the same rule, about a claim nobody has earned",
     ),
+    (
+        "receipts record the names, never the values",
+        ["README.md", "crates/recorder/src/plain.rs"],
+        "a prefix or enumerate facet puts part or all of a value in a receipt, so the "
+        "program said in its own output that it cannot tell you a thing it had just "
+        "recorded; corrected in 0.1.13",
+    ),
+    (
+        "rather than copied from it",
+        ["crates/recorder/src/plain.rs"],
+        "the same fault in the next paragraph: a prefix facet is copied from the value",
+    ),
 ]
 
 
