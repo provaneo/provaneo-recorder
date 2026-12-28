@@ -432,14 +432,25 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # 22.14.0 is the floor trusted publishing asks for, and the npm that ships with it is
-      # older than the 11.5.1 that knows how to use an OIDC token, so npm is updated here
-      # rather than taken from the image.
+      # Both versions are pinned, and the npm one is pinned because of what it cost.
+      #
+      # 22.14.0 is the floor trusted publishing asks for, and the npm that ships with that
+      # image is older than the 11.5.1 that knows how to use an OIDC token, so npm has to be
+      # updated here. This asked for `npm@latest`, which was npm 12.2.3 by the time v0.1.14
+      # was tagged, and 12.2.3 requires node ^22.22.2 || ^24.15.0 || >=26.0.0. So the step
+      # that exists to guarantee a new enough npm refused to install on the node this job
+      # pins, and the whole job stopped at it, three steps before it would have downloaded
+      # anything. Nothing in this repository had changed: `@latest` is resolved fresh on
+      # every run, so the same file passed the day before and failed on the day it mattered.
+      #
+      # A floating version on top of a pinned one is a fuse that lights itself. 11.21.3 wants
+      # node ^20.17.0 || >=22.9.0, which 22.14.0 satisfies, and is well past the OIDC floor.
+      # Moving node instead would leave the fuse lit for whatever npm comes next.
       - uses: actions/setup-node@v4
         with:
           node-version: '22.14.0'
           registry-url: https://registry.npmjs.org
-      - run: npm install -g npm@latest
+      - run: npm install -g npm@11.21.3
       - run: node --version && npm --version
 
       # From the published release, not from the artifacts this run already has: these are
