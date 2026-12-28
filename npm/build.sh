@@ -16,6 +16,13 @@ REPO=https://github.com/provaneo/provaneo-recorder
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
+# Absolute from here on. A relative output directory used to build packages that were
+# correct and then print no names at all, because `node -p "require('packages/x/package.json')"`
+# resolves a relative path against the script rather than the working directory, and a
+# command substitution that fails leaves an empty string without failing the script. The
+# release workflow passes a relative path, so this was a silent hole on the one path nobody
+# runs by hand.
+OUT="$(cd "$OUT" && pwd)"
 
 # npm name | release archive name | os | cpu | executable
 PLATFORMS=(
@@ -165,5 +172,7 @@ JSON
 node -e 'for (const p of process.argv.slice(1)) JSON.parse(require("fs").readFileSync(p, "utf8"))' "$OUT"/*/package.json
 echo "Built in $OUT:"
 for d in "$OUT"/*/; do
-  printf '  %-26s %s\n' "$(node -p "require('$d/package.json').name")" "$(du -sh "$d" | cut -f1)"
+  pkg_name="$(node -p "require('$d/package.json').name")"
+  [ -n "$pkg_name" ] || { echo "could not read a name out of $d/package.json" >&2; exit 1; }
+  printf '  %-26s %s\n' "$pkg_name" "$(du -sh "$d" | cut -f1)"
 done
