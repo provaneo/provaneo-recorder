@@ -34,17 +34,13 @@ Or `provaneo-recorder read` in place of the last one, for the same receipt in se
 
 There is no Mac archive in this release. On a Mac, build from source, which is one command.
 
+## What is new in 0.1.15
+
+**The program is the same as 0.1.13, and so was 0.1.14.** What changed in 0.1.14 was that the npm packages are built and published by the release itself rather than by hand, so that each npm version carries provenance saying which commit and which workflow run produced it. That job did not run: it updates npm before publishing, asked for the newest one, and the newest npm had moved to a version requiring a newer Node than the release pins, so it refused to install and the job stopped before it had downloaded anything. Both versions are pinned now. There is no 0.1.14 on npm, and there will not be: a tag runs the workflow as it stood at that tag, so the fix can only arrive with a new one. If you install from the archive on this page rather than from npm, 0.1.13, 0.1.14 and 0.1.15 are the same program.
+
 ## What is new in 0.1.14
 
 **The program is the same as 0.1.13.** Nothing in it changed, and a release that says otherwise to look busier would be an odd thing to find in a product about records you can check. What changed is where the npm packages come from: they are now built and published by this release itself, from these archives, instead of by hand on a laptop. Each npm version therefore carries provenance, which says which commit and which workflow run produced it and can be checked with `npm audit signatures`. If you install from the archive on this page, nothing about this release differs from the last one.
-
-## What is new in 0.1.13
-
-**The read-out no longer denies the one thing a receipt can hold.** A receipt carries the names of a call's arguments and a fingerprint of them, and the recorder puts no value in a receipt on its own. You can ask it for one: a selector can keep the first characters of an argument, or keep it whole when it matches a list you gave, and both are in the configuration file because the disclosure is yours to choose. `read` ignored its own exception. With a selector declared on a file path it printed that it could not tell you which file, and then printed the start of the path four lines further down. The sentence now depends on whether there is a declared fact to name: with none it says the recorder puts no value in a receipt on its own, and with one it names the exception and points at the paragraph describing it. The paragraph about the declared facts also no longer says they were worked out rather than copied, because two of the four forms copy part of the value by design.
-
-**The front pages explain what they are talking about.** The README, the install guide and the page on npm opened by asking for an agent that calls tools over a protocol, which is a sentence that only makes sense to somebody who already knows the answer. They now say what an agent is, what a tool call is, what this program does between the two, and what a receipt is, before anything technical. You also no longer need an agent of your own to try it: the download and the npm package both carry a small tool server, and the quickstart points at it.
-
-**The two ways to install it are described together.** The archive from this page and the npm package are the same program, and each page described only its own route as though the other did not exist.
 
 ## Earlier releases
 
