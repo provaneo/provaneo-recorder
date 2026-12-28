@@ -366,8 +366,11 @@ no code path in it that can answer the agent itself or hold a call back. It rela
 line, so what is preserved is each message, not the exact bytes of the stream.
 
 It does add a little time, because the traffic passes through it, and that is measured
-rather than claimed: 1.25 ms at the 99th percentile of added round trip at 1,000 calls a
-minute, in [docs/load.md](docs/load.md).
+rather than claimed: at 1,000 calls a minute the same traffic took 0.46 ms at the median
+straight to the tool server and 0.74 ms through the recorder, so recording added 0.28 ms,
+and 0.42 ms at the 99th percentile. Measured on 28 December 2026 against the 0.1.15
+binary; the machine, the method and the other rates are in
+[docs/load.md](docs/load.md).
 Signing happens off the hot path, so a slow disk does not become a slow agent.
 
 Being honest about the failure case, because it is the one that matters: if the recorder is

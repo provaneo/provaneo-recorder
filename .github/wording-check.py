@@ -56,6 +56,17 @@ RETIRED = [
         "a gateway takes the principal from a header, which the guides already said",
     ),
     (
+        "1.25 ms at the 99th percentile of added round trip",
+        ["README.md"],
+        "that figure was the whole round trip through the recorder, not the cost it added; "
+        "the tap generator had no straight leg until it was given one on 28 December 2026",
+    ),
+    (
+        "| Added round trip | median 0.85 ms",
+        ["docs/load.md"],
+        "the same figure in its table: a round trip relabelled as added cost",
+    ),
+    (
         "the format anchors batches to a\ntransparency log",
         ["docs/load.md"],
         "it anchors to a witness, which anchoring.md says is not a transparency log",
