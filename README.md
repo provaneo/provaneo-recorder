@@ -3,8 +3,60 @@
 An audit trail for AI agent actions: a signed, checkable record of what your agent did,
 written as it happens.
 Free and open source, Apache-2.0. No account, no key from us, no network call.
-You need five minutes and an agent that calls tools over
-[MCP](https://modelcontextprotocol.io).
+
+## Where this fits
+
+Provaneo, in one line: connect it to your agent, it writes a signed receipt for each tool
+call that goes through it, and anyone can check that receipt offline, with no account.
+
+That is three repositories. **Start here, with this one.** It is the only one you need to
+get a record of your own.
+
+| Step | What it is | Where |
+| --- | --- | --- |
+| Connect | The recorder, which stands in the path of your agent's tool calls | Here: [provaneo-recorder](https://github.com/provaneo/provaneo-recorder) |
+| Record | The format a receipt is written in, with the specification and the conformance vectors | [provaneo-receipt](https://github.com/provaneo/provaneo-receipt) |
+| Check | The `provaneo` command, which checks a receipt | [provaneo-receipt](https://github.com/provaneo/provaneo-receipt), on its releases page |
+| Countersign | The witness, which stamps a batch of your records with a key you do not hold | [provaneo-witness](https://github.com/provaneo/provaneo-witness) |
+
+Open the format repository when you want to know what a receipt holds field by field, or
+when somebody hands you a receipt and you want to check it without this program. Open the
+witness repository only when you turn anchoring on, which is off until you set it up.
+
+## What this is, in plain words
+
+An agent is a program you gave a job to, that uses tools on its own to get it done.
+
+A tool call is one thing the agent actually did with a tool: sent a message, moved a
+file, made a refund.
+
+The recorder is one program on your own machine. It sits between your agent and its
+tools, and writes down each call that passes through it.
+
+Each thing it writes down is a receipt: one record of one tool call. A receipt is signed,
+which means stamped with a key that only you hold, so a later change to the record shows
+up.
+
+**What you will be holding in five minutes.** A folder with your own signing key in it. A
+file called `receipts.jsonl`, on your disk, with one line for each tool call. The list of
+public keys you hand to anybody who wants to check those lines. And the output of one
+command that says, line by line, whether anything in a record has changed since it was
+written.
+
+**You do not need an agent of your own to try this.** The download carries a small tool
+server you can point the recorder at, so you can watch the whole thing work without
+touching anything you run. Step 1 says which file it is.
+
+**Who this is not for.** If you want a program that stops an agent, this is not it: in
+front of a command it can refuse nothing. If you want proof that an action was correct,
+permitted or a good idea, this is not it: a record says what happened, never whether it
+should have. If you want to read back what your agent actually sent, this is not it
+either: a receipt holds the names of the arguments and a fingerprint of them, never the
+values.
+
+One action, if that is enough to go on: **[Try it in five minutes](#try-it-in-five-minutes)**.
+
+## Why a log line is not enough
 
 Your agent went off and did things: moved files, sent a message, spent money, changed a
 setting somewhere. You would like to know exactly what it did, and be able to show somebody
@@ -22,13 +74,39 @@ Three words carry it: connect, record, check.
 
 ## Try it in five minutes
 
-Five steps, three of them commands.
+Five steps, three of them commands. The steps carry the commands and nothing else. Every
+caveat that used to sit inside a step is now in
+[The notes behind the steps](#the-notes-behind-the-steps), numbered to match. They are later
+reading than the first command, and not lighter reading: go through them before you rely
+on any of this.
 
-**1. Get it.** Download the archive for your machine from
+**1. Get it, and get something to point it at.**
+
+Two routes carry the same program. Take either.
+
+The package, if you already have Node and npm. It wants Node 18.17.0 or newer:
+
+```
+npm install -g provaneo-recorder
+```
+
+The release archive, which needs nothing installed at all: download the one for your
+machine from
 [the latest release](https://github.com/provaneo/provaneo-recorder/releases/latest) and
 unpack it. The program is one file, `provaneo-recorder`, with the documentation, the
 licence and a few examples beside it. Put it on your path, or call it by its full path
 below.
+
+Which machines each route covers, and how each of the two is checked, is in note 1.
+
+**No tool server of your own? Use the one in the box.** Both routes carry a small echo
+server, `examples/mcp-echo-server.mjs`. From the archive it sits beside the binary you
+unpacked. From the package it sits inside the installed package, in the folder that
+`npm root -g` names. Wherever step 3 asks for your server command, give it
+`node examples/mcp-echo-server.mjs` instead, and you will have receipts to look at
+without touching anything you own. If you do have an agent that calls tools over
+[MCP](https://modelcontextprotocol.io), point the recorder at that agent's tool
+server and the five steps are the same.
 
 **2. Set the folder up.**
 
@@ -51,17 +129,8 @@ Then read the receipt it wrote:
   provaneo-recorder verify
 ```
 
-Two choices have no default anywhere in this product, because both decide what happens
-to somebody else's traffic and somebody else's evidence. Run `init` with neither flag and
-it prints both questions and stops. The pair above is the safe one to try: nothing is
-ever blocked, and no history is overwritten.
-
-`--for` is who the agent is acting for, in whatever your own systems call them. It is what
-you declare, not an identity the recorder checked, because the protocol carries no human
-identity at all. Leave it out and every receipt honestly says nobody was named. One name
-covers the whole run in the tap shape. A gateway stands in front of many callers, so it
-can take the name from a request header you nominate, recorded as declared and never
-checked: see [docs/gateway.md](docs/gateway.md).
+The two flags in that command have no default, and `--for` is a name nothing checked.
+Notes 2 and 3.
 
 **3. Put the recorder in front of the tools.** Your agent already names a command for its
 tool server. Put the recorder in front of it, with your own command after the `--`:
@@ -70,9 +139,11 @@ tool server. Put the recorder in front of it, with your own command after the `-
 provaneo-recorder tap --config recorder.toml -- node server.mjs
 ```
 
-If you have no tool server of your own yet, the archive you unpacked in step 1 carries
-one. Use `node examples/mcp-echo-server.mjs` as the command above and you will have
-receipts to look at without touching anything you own.
+Using the echo server from step 1 instead:
+
+```
+provaneo-recorder tap --config recorder.toml -- node examples/mcp-echo-server.mjs
+```
 
 In a client that keeps its servers in a configuration file, the same change looks like
 this:
@@ -84,11 +155,7 @@ this:
 }
 ```
 
-The recorder starts your server itself and passes every byte through in both directions.
-Your agent and your server are unchanged, and neither one knows it is there.
-
-[docs/connecting-your-app.md](docs/connecting-your-app.md) names the file to open for
-Claude Desktop, Claude Code, VS Code and Cursor, and says how to undo the change.
+Which file to open in your own app, and how to undo it: note 4.
 
 **4. Run your agent as you normally would.** Each recorded tool call prints one line:
 
@@ -120,18 +187,70 @@ This output states what was checked. It is not a statement that the
 recorded action was correct, permitted or compliant.
 ```
 
-That is the whole path. Four checks, each reported on its own line: the record has not
+That is the whole path. What those four lines mean, what the closing statement is doing
+there, and how to watch a check fail on purpose: notes 5, 6 and 7.
+
+## The notes behind the steps
+
+Everything the steps left out. The steps are shorter than they were; nothing they used to
+say has been dropped.
+
+**1. Which machines each route covers, and how each is checked.** The release archives are
+Linux and Windows, on Intel and on Arm, and the package covers the same four machines and
+no more. The package wants Node 18.17.0 or newer; the archive needs nothing installed at
+all. The two routes are checked in two different ways: our published checksums and our
+sigstore signature cover the release archives, not the package. **There is no Mac archive
+in this release.** On a Mac, either build from
+source as in [INSTALL.md](INSTALL.md), which takes one command and works on both chips, or
+take the last release that did carry Mac archives,
+[v0.1.4](https://github.com/provaneo/provaneo-recorder/releases/tag/v0.1.4). Neither Mac
+archive there is notarised, so the first run needs one step: `xattr -d
+com.apple.quarantine ./provaneo-recorder`, or right-click and Open once. On Windows the
+archive is not code signed, so double-clicking it shows an unknown publisher warning;
+running it from a terminal does not. [INSTALL.md](INSTALL.md) has every route in full,
+including from source and a container image, what was run on which distribution, the
+checksums, the signature over the checksums and the parts list beside the archives.
+
+**2. The two choices with no default.** Two choices have no default anywhere in this
+product, because both decide what happens to somebody else's traffic and somebody else's
+evidence: what happens when policy cannot be evaluated, and which receipts are lost if the
+spool fills. Run `init` with neither flag and it prints both questions and stops. The pair
+in step 2 is the safe one to try: nothing is ever blocked, and no history is overwritten.
+
+**3. `--for` is declared, not checked.** `--for` is who the agent is acting for, in
+whatever your own systems call them. It is what you declare, not an identity the recorder
+checked, because the protocol carries no human identity at all. Leave it out and every
+receipt honestly says nobody was named. One name covers the whole run in the tap shape. A
+gateway stands in front of many callers, so it can take the name from a request header you
+nominate, recorded as declared and never checked: see
+[docs/gateway.md](docs/gateway.md).
+
+**4. What step 3 changes, and how to undo it.** The recorder starts your server itself and
+passes every byte through in both directions. Your agent and your server are unchanged,
+and neither one knows it is there.
+[docs/connecting-your-app.md](docs/connecting-your-app.md) names the file to open for
+Claude Desktop, Claude Code, VS Code and Cursor, and says how to undo the change.
+
+**5. The four checks.** Four checks, each reported on its own line: the record has not
 changed since it was issued, it was signed by a key that was valid at the time, the
 records either side of it line up, and whether it has been anchored anywhere public yet.
 
-The closing statement is part of the output, not a disclaimer about it. A valid signature
-says this is the record the recorder issued and that nothing in it has changed. It says
-nothing about whether the action was a good idea. That judgment is not ours to make.
+**6. The closing statement.** It is part of the output, not a disclaimer about it. A valid
+signature says this is the record the recorder issued and that nothing in it has changed.
+It says nothing about whether the action was a good idea. That judgment is not ours to
+make.
 
-To see a failure, open `receipts.jsonl` and change one character of a recorded value, the
-tool's name for instance, then run `verify` again. The signature line turns `invalid` and
-the command exits 1. You will not find the file path or the file's contents in there to
-change, because a receipt does not hold them.
+**7. Watching a check fail.** To see a failure, open `receipts.jsonl` and change one
+character of a recorded value, the tool's name for instance, then run `verify` again. The
+signature line turns `invalid` and the command exits 1. You will not find the file path or
+the file's contents in there to change, because a receipt does not hold them.
+
+**8. The key window.** The key window `init` writes runs from the start of the month the
+key was made in to a year later. The check requires a receipt to have been issued inside
+the window of the key that signed it, so a window that ended with the month would make
+every later receipt fail its own check and look like tampering. Rotating is a new epoch and
+a new key; receipts signed under an earlier epoch stay checkable, because the trust root
+keeps it.
 
 ## If the codes mean nothing to you
 
@@ -238,12 +357,6 @@ root somebody else signed before you changed it. It is off until you turn it on,
 witness you have access to: there is no default address, and the one Provaneo runs is not
 open to outside users.
 See [docs/anchoring.md](docs/anchoring.md).
-
-The key window `init` writes runs from the start of the month the key was made in to a year
-later. The check requires a receipt to have been issued inside the window of the key that
-signed it, so a window that ended with the month would make every later receipt fail its
-own check and look like tampering. Rotating is a new epoch and a new key; receipts signed
-under an earlier epoch stay checkable, because the trust root keeps it.
 
 ## Where it sits: recording MCP and A2A tool calls
 
@@ -354,7 +467,7 @@ nor approve of them. See [docs/policy.md](docs/policy.md).
 
 | | |
 | --- | --- |
-| [INSTALL.md](INSTALL.md) | Every way to get it: archive, source, container, a service unit |
+| [INSTALL.md](INSTALL.md) | Every way to get it: package, archive, source, container, a service unit |
 | [docs/connecting-your-app.md](docs/connecting-your-app.md) | The file to edit in each app, and how to undo it |
 | [docs/configuration.md](docs/configuration.md) | Every key in `recorder.toml`, including the facets you may declare and the counters it serves |
 | [docs/mcp.md](docs/mcp.md) | What is recorded from MCP traffic |

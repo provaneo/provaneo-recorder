@@ -1,11 +1,35 @@
 # Installing the recorder
 
-Three ways in, in the order most people want them. Whichever you choose, the recorder
+Four ways in, in the order most people want them. Whichever you choose, the recorder
 will refuse to start until you have stated two things: what happens when policy cannot be
 evaluated, and which receipts are lost if the spool fills. Both are in `recorder.toml` and
 neither has a default.
 
-## 1. A release archive
+## 1. The package
+
+If you already have Node and npm, this is one command. It wants Node 18.17.0 or newer.
+
+```
+npm install -g provaneo-recorder
+npm root -g
+provaneo-recorder --version
+```
+
+Four platform packages carry the binary and no more: Linux on Intel and on Arm, Windows
+on Intel and on Arm. There is no Mac package, which is the same coverage the archives
+have.
+
+The examples travel with it, the echo server the README's step 1 points at included. They
+sit inside the installed package rather than beside a binary you unpacked, in the folder
+that `npm root -g` prints.
+
+Be plain about one difference before you choose. The checksums and the sigstore signature
+this project publishes cover the release archives, not the package; the package carries
+npm's own registry signature. So there are two reasons to take the archive in section 2
+instead: it needs nothing installed at all, and it is the route our published checksums
+and signature cover.
+
+## 2. A release archive
 
 Download the archive for your machine from the releases page, unpack it, and run the
 binary. It needs nothing installed.
@@ -43,7 +67,7 @@ own archive is built the same way on a machine of the same kind.
 **There is no Mac archive in this release.** GitHub gave this organisation an Intel Mac
 when v0.1.4 was built and then refused one twice, so 0.1.12 carries Linux and Windows only
 rather than waiting for a machine nobody will promise. On a Mac, either build from source
-as in section 2, which takes one command and works on both chips, or take the last release
+as in section 3, which takes one command and works on both chips, or take the last release
 that did carry Mac archives,
 [v0.1.4](https://github.com/provaneo/provaneo-recorder/releases/tag/v0.1.4). Neither Mac
 archive there is notarised, so the first run needs one step: `xattr -d
@@ -83,7 +107,7 @@ says first: two builds of one commit still differ here for a reason we have not 
 that page is a method and a record of what we measured, and this release claims nothing
 about rebuilding it.
 
-## 2. From source
+## 3. From source
 
 Fine anywhere, and the surest route on an Apple-chip Mac until somebody has run the
 cross-built archive. It takes a Rust toolchain and about two minutes.
@@ -99,7 +123,7 @@ cargo build --release
 ./target/release/provaneo-recorder --version
 ```
 
-## 3. A container image
+## 4. A container image
 
 An image is built for each release at `ghcr.io/provaneo/provaneo-recorder`. It is not
 something to use: the package is not readable without a GitHub login, and nobody here has
