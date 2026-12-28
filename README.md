@@ -51,8 +51,8 @@ touching anything you run. Step 1 says which file it is.
 front of a command it can refuse nothing. If you want proof that an action was correct,
 permitted or a good idea, this is not it: a record says what happened, never whether it
 should have. If you want to read back what your agent actually sent, this is not it
-either: a receipt holds the names of the arguments and a fingerprint of them, never the
-values.
+either: a receipt holds the names of the arguments and a fingerprint of them, not the
+values, unless you declared a value you wanted kept.
 
 One action, if that is enough to go on: **[Try it in five minutes](#try-it-in-five-minutes)**.
 
