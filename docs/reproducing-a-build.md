@@ -47,10 +47,11 @@ found there is nothing here to claim.
 rustup target add x86_64-unknown-linux-musl
 sudo apt-get install -y musl-tools        # or your system's equivalent
 
-# 2. The source, at the tag you are checking, with the record format beside it.
+# 2. The source, at the tag you are checking, with the record format beside it at the
+#    version that release's notes name.
 mkdir ~/provaneo && cd ~/provaneo
-git clone --branch v0.1.12 https://github.com/provaneo/provaneo-recorder
-git clone --branch v0.1.12 https://github.com/provaneo/provaneo-receipt
+git clone --branch v0.1.13 https://github.com/provaneo/provaneo-recorder
+git clone --branch v0.1.14 https://github.com/provaneo/provaneo-receipt
 
 # 3. Build.
 cd provaneo-recorder

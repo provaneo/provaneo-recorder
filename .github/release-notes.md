@@ -34,6 +34,14 @@ Or `provaneo-recorder read` in place of the last one, for the same receipt in se
 
 There is no Mac archive in this release. On a Mac, build from source, which is one command.
 
+## What is new in 0.1.13
+
+**The read-out no longer denies the one thing a receipt can hold.** A receipt carries the names of a call's arguments and a fingerprint of them, and the recorder puts no value in a receipt on its own. You can ask it for one: a selector can keep the first characters of an argument, or keep it whole when it matches a list you gave, and both are in the configuration file because the disclosure is yours to choose. `read` ignored its own exception. With a selector declared on a file path it printed that it could not tell you which file, and then printed the start of the path four lines further down. The sentence now depends on whether there is a declared fact to name: with none it says the recorder puts no value in a receipt on its own, and with one it names the exception and points at the paragraph describing it. The paragraph about the declared facts also no longer says they were worked out rather than copied, because two of the four forms copy part of the value by design.
+
+**The front pages explain what they are talking about.** The README, the install guide and the page on npm opened by asking for an agent that calls tools over a protocol, which is a sentence that only makes sense to somebody who already knows the answer. They now say what an agent is, what a tool call is, what this program does between the two, and what a receipt is, before anything technical. You also no longer need an agent of your own to try it: the download and the npm package both carry a small tool server, and the quickstart points at it.
+
+**The two ways to install it are described together.** The archive from this page and the npm package are the same program, and each page described only its own route as though the other did not exist.
+
 ## What is new in 0.1.12
 
 **Eleven sentences in the guides now say what the program does.** Each was true when it was written and was left behind by a change: the guide said a call too large to read leaves no receipt, when it leaves one in both fail modes; the help for the body cap named only one of the two things that can happen to such a call; the configuration guide still said the policy engine had not shipped; the quickstart sent a reader to a guide for why naming a different person per request was impossible, which that guide says is possible with a gateway; and the README said no argument value is ever recorded, when a facet you declare yourself can record part of one. The honest sentence, which the configuration guide already carried, is that the recorder puts no value in a receipt on its own.
@@ -47,12 +55,6 @@ There is no Mac archive in this release. On a Mac, build from source, which is o
 **`trust-root` describes itself.** The command had no description at all and every one of its flags was undescribed, while `init`'s description opened with a sentence about `trust-root`.
 
 **A correction cannot quietly come back.** Every sentence corrected above is listed in `.github/wording-check.py` with what was wrong about it, and both the tests and the release refuse to run if one reappears anywhere in the tree rather than only in the file it was corrected in, because these sentences migrate: the same wrong clause lived in a guide, in a comment and in a line of help text. Finding these takes reading each document against the running program, which is slow; losing one to a copied paragraph would be quick.
-
-## What is new in 0.1.11
-
-**`read` said a refused call had not been blocked.** `read` is the view for somebody who is not an engineer, and for a call too large to read that your settings refused, it said your rules were not evaluated so nothing was blocked. The call had been blocked: it was refused with a 413 and the server never saw it. The receipt itself was right in both directions and still is, and so was `verify`. It was the sentence that contradicted them, which is worse in that view than in any other, because the reader cannot check the fields underneath. Both sentences now lead with the body being too large to read, which is the reason for everything else on the receipt, and then say which way the call went.
-
-Behind it, the sentence is no longer worked out from the policy decision alone. A refused call and a forwarded one carry the same decision, and only the outcome says which happened. Every combination of decision, reason, mode, outcome and code the recorder can write, 600 of them, is now asked one question: does the sentence agree with the receipt about whether the call was stopped. That check found a second pair that would have read the wrong way round.
 
 ## Earlier releases
 
