@@ -128,9 +128,30 @@ jobs:
           $bin verify --config run/ci/recorder.toml
           # The same receipt in plain words, which the README quotes. It must not claim a
           # name was checked, and it must never print an argument value.
-          $bin read --config run/ci/recorder.toml | tee run/ci/plain.txt
+          #
+          # EVERY receipt of the run is read, not only the newest, because the values this
+          # session passes are in the earlier ones: a check on the tip alone asserts the
+          # absence of strings that were never candidates for printing.
+          : > run/ci/plain.txt
+          while read -r line; do
+            printf '%s\n' "$line" > run/ci/one.json
+            $bin read --config run/ci/recorder.toml run/ci/one.json >> run/ci/plain.txt
+          done < run/ci/receipts.jsonl
+          cat run/ci/plain.txt
           grep -q "That name was declared" run/ci/plain.txt
-          grep -q "receipts record the names" run/ci/plain.txt
+          # The limit itself, as the program states it. It is worded this way because a
+          # facet the customer declares CAN carry part of a value, so output claiming the
+          # values are never recorded was false in the one receipt where it mattered.
+          grep -q "puts no value in a receipt on its own" run/ci/plain.txt
+          # And the thing that sentence promises, which is what actually matters: none of
+          # the values examples/session.mjs passes may appear anywhere in the output. This
+          # survives the sentence being reworded, which it has now been twice.
+          for value in '/srv/reports/q4.csv' 'revenue,41200' 'u_7781' '4000'; do
+            if grep -qF -- "$value" run/ci/plain.txt; then
+              echo "read printed an argument value: $value" >&2
+              exit 1
+            fi
+          done
           # And the published reader itself, as an outsider would run it, so a change on
           # either side of the path dependency shows up here.
           tail -1 run/ci/receipts.jsonl > run/ci/tip.json
