@@ -158,3 +158,30 @@ jobs:
           ../provaneo-receipt/target/release/provaneo verify run/ci/tip.json \
             --trust-root run/ci/trust-root.json \
             --chain run/ci/receipts.jsonl
+          # Everything above hands the reader a well-formed signed receipt, so it passes
+          # whether the reader inside this binary refuses an unattributable record or
+          # reports its absence and exits 0. That difference is the whole of the reader's
+          # v0.1.15, and a green run said nothing about it. These two cases say it.
+          python3 - <<'STRIP'
+          import json
+          r = json.load(open("run/ci/tip.json"))
+          r.pop("signature", None)
+          json.dump(r, open("run/ci/unsigned.json", "w"))
+          r = json.load(open("run/ci/tip.json"))
+          r.pop("prev_hash", None)
+          json.dump(r, open("run/ci/half-chain.json", "w"))
+          STRIP
+          for case in unsigned half-chain; do
+            if $bin verify --config run/ci/recorder.toml "run/ci/$case.json" \
+                 > "run/ci/$case.txt" 2>&1; then
+              echo "verify passed a receipt it must refuse: $case" >&2
+              cat "run/ci/$case.txt" >&2
+              exit 1
+            fi
+            cat "run/ci/$case.txt"
+          done
+          # Named rather than "it failed somehow": removing prev_hash also moves the
+          # canonical bytes, so a looser check would pass on the signature alone and
+          # prove nothing about the chain case.
+          grep -q "signature    absent" run/ci/unsigned.txt
+          grep -q "chain        incomplete" run/ci/half-chain.txt
