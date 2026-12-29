@@ -34,13 +34,15 @@ Or `provaneo-recorder read` in place of the last one, for the same receipt in se
 
 There is no Mac archive in this release. On a Mac, build from source, which is one command.
 
+## What is new in 0.1.16
+
+**A receipt that nothing attributes to anybody now fails rather than being reported as unsigned.** `verify` and `read` are built from the published reader, and its v0.1.15 changed two verdicts: a receipt carrying no signature, and a receipt that claims a sequence number without a prev_hash or the other way round, are now failures rather than notes. Both exit 1. If a script of yours treated exit 0 as "this record is sound", it was being told that about records whose author had never been checked, and it now reads 1 instead. Nothing about a sound receipt changed: the same receipt that passed before passes now, with the same output.
+
+The documents also carry corrected cost figures. What the recorder adds to a call was measured by timing the whole round trip through it and labelling that as the added cost, which overstated it about threefold; every table in `docs/load.md` and `docs/gateway.md` is re-measured with the traffic run twice, straight and recorded, and now says on which day, against which version and on which machine it was taken.
+
 ## What is new in 0.1.15
 
 **The program is the same as 0.1.13, and so was 0.1.14.** What changed in 0.1.14 was that the npm packages are built and published by the release itself rather than by hand, so that each npm version carries provenance saying which commit and which workflow run produced it. That job did not run: it updates npm before publishing, asked for the newest one, and the newest npm had moved to a version requiring a newer Node than the release pins, so it refused to install and the job stopped before it had downloaded anything. Both versions are pinned now. There is no 0.1.14 on npm, and there will not be: a tag runs the workflow as it stood at that tag, so the fix can only arrive with a new one. If you install from the archive on this page rather than from npm, 0.1.13, 0.1.14 and 0.1.15 are the same program.
-
-## What is new in 0.1.14
-
-**The program is the same as 0.1.13.** Nothing in it changed, and a release that says otherwise to look busier would be an odd thing to find in a product about records you can check. What changed is where the npm packages come from: they are now built and published by this release itself, from these archives, instead of by hand on a laptop. Each npm version therefore carries provenance, which says which commit and which workflow run produced it and can be checked with `npm audit signatures`. If you install from the archive on this page, nothing about this release differs from the last one.
 
 ## Earlier releases
 

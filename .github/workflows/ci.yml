@@ -183,5 +183,5 @@ jobs:
           # Named rather than "it failed somehow": removing prev_hash also moves the
           # canonical bytes, so a looser check would pass on the signature alone and
           # prove nothing about the chain case.
-          grep -q "signature    absent" run/ci/unsigned.txt
-          grep -q "chain        incomplete" run/ci/half-chain.txt
+          grep -qE "signature +absent" run/ci/unsigned.txt
+          grep -qE "chain +incomplete" run/ci/half-chain.txt
