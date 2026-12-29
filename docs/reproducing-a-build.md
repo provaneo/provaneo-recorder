@@ -51,7 +51,7 @@ sudo apt-get install -y musl-tools        # or your system's equivalent
 #    version that release's notes name.
 mkdir ~/provaneo && cd ~/provaneo
 git clone --branch v0.1.15 https://github.com/provaneo/provaneo-recorder
-git clone --branch v0.1.14 https://github.com/provaneo/provaneo-receipt
+git clone --branch v0.1.15 https://github.com/provaneo/provaneo-receipt
 
 # 3. Build.
 cd provaneo-recorder

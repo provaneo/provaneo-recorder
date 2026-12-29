@@ -496,8 +496,10 @@ minute for five minutes: 6.8 MB resident, 0.28 ms added to a tool call at the me
 handovers a minute: 9 MB resident, 0.73 ms added at the median and 0.82 ms at the 99th,
 nothing dropped. At 1,000 a second it is 0.38 ms added at the median, which is lower
 because each call is a fraction of its size at that rate, so it is quoted with its rate or
-not at all. All of it taken on 28 December 2026 against the published 0.1.15 binary.
-[docs/load.md](docs/load.md) and [docs/gateway.md](docs/gateway.md) have the methods.
+not at all. Every figure in this paragraph was taken on 28 December 2026 against the
+published 0.1.15 binary. [docs/load.md](docs/load.md) has those and their method;
+[docs/gateway.md](docs/gateway.md) has the gateway at higher rates and streamed, taken the
+next day against the same binary.
 
 What this download does not do, so that nothing above is read as more than it says. It
 records what passes through it: an agent that reaches a tool another way is not recorded,
