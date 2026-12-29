@@ -52,25 +52,36 @@ impl Submit for Witness {
             };
         }
         let n = self.held.borrow().len();
-        let mut c = Checkpoint {
-            schema: "checkpoint/v1".into(),
-            checkpoint_id: format!("ckpt_{n:08}"),
-            log: request["log"].as_str().expect("a log").into(),
-            root,
-            tree_size: request["tree_size"].as_u64().expect("a tree_size"),
-            sequence_from: from,
-            sequence_to: request["sequence_to"].as_i64().expect("a sequence_to"),
-            timestamp: format!("2026-12-24T09:0{n}:00.000Z"),
-            signature: receipt_core::anchor::CheckpointSignature {
-                alg: receipt_core::keys::ALG.into(),
-                key_id: "test-witness/2026".into(),
-                value: String::new(),
+        // Built as a document rather than as a struct, because that is what the witness
+        // signs and what a reader checks. `witness_region` is a member no version of the
+        // reader models, and it is here on purpose: the day the real service learns a
+        // field, everything downstream of this must carry it through untouched.
+        let mut document = json!({
+            "schema": "checkpoint/v1",
+            "checkpoint_id": format!("ckpt_{n:08}"),
+            "log": request["log"].as_str().expect("a log"),
+            "root": root,
+            "tree_size": request["tree_size"].as_u64().expect("a tree_size"),
+            "sequence_from": from,
+            "sequence_to": request["sequence_to"].as_i64().expect("a sequence_to"),
+            "timestamp": format!("2026-12-24T09:0{n}:00.000Z"),
+            "witness_region": "ap-south-1",
+            "signature": {
+                "alg": receipt_core::keys::ALG,
+                "key_id": "test-witness/2026",
+                "value": "",
             },
-        };
+        });
         use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
         let key = SigningKey::from_slice(&LOG_KEY).expect("a fixed test key");
-        let signature: Signature = key.sign(&receipt_core::anchor::signed_body(&c));
-        c.signature.value = B64.encode(signature.to_bytes());
+        let body = {
+            let mut body = document.clone();
+            body.as_object_mut().expect("an object").remove("signature");
+            receipt_core::jcs::canonicalize(&body)
+        };
+        let signature: Signature = key.sign(&body);
+        document["signature"]["value"] = json!(B64.encode(signature.to_bytes()));
+        let c: Checkpoint = serde_json::from_value(document).expect("a checkpoint");
         self.held.borrow_mut().push(c.clone());
         Outcome::Witnessed {
             checkpoint: Box::new(c),
@@ -196,6 +207,20 @@ fn an_anchored_batch_verifies_against_the_witness_checkpoint() {
         .collect::<Result<_, _>>()
         .expect("receipts");
     assert_eq!(segment.len(), 5);
+
+    // Read back from the file rather than kept from the answer, because what a reader
+    // will be handed is the file. A member the reader does not model must survive being
+    // stored: the signature covers the document the witness wrote, so dropping a member
+    // on the way to disk turns a sound checkpoint into one that no reader can check.
+    let stored =
+        std::fs::read_to_string(dir.join(format!("{}.checkpoint.json", checkpoint.checkpoint_id)))
+            .expect("the checkpoint file");
+    assert!(
+        stored.contains("witness_region"),
+        "a member the reader does not model was lost on the way to disk: {stored}"
+    );
+    let checkpoint: receipt_core::anchor::Checkpoint =
+        serde_json::from_str(&stored).expect("the stored checkpoint parses");
 
     let trust = receipt_core::keys::TrustRoot {
         schema: "trust-root/v1".into(),
