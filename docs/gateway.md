@@ -221,16 +221,17 @@ you listed. See [configuration.md](configuration.md).
 
 ## What it costs
 
-Measured on 4 cores of an Intel Xeon at 2.10GHz, with the recorder and the load generator
-on the same machine. Traffic is real A2A over JSON-RPC, and the same traffic is sent
-twice, once straight to the agent and once through the recorder; the difference is what
-the recorder added. `examples/a2a-agents/measure.sh` is the harness.
+Taken on 29 December 2026, against the published 0.1.15 binary, on 4 cores of an Intel Xeon
+at 2.10GHz, with the recorder and the load generator on the same machine. Traffic is real
+A2A over JSON-RPC, and the same traffic is sent twice, once straight to the agent and once
+through the recorder; the difference is what the recorder added.
+`examples/a2a-agents/measure.sh` is the harness.
 
 | | Added p50 | Added p99 | Resident | Dropped |
 | --- | --- | --- | --- | --- |
-| 200 handovers a second, blocking | 0.56 ms | 0.30 ms | 8 MB | none of 2,000 |
-| 1,000 handovers a second, blocking | 0.53 ms | 0.43 ms | 9 MB | none of 10,000 |
-| 200 handovers a second, streamed | 0.55 ms | 0.45 ms | 8 MB | none of 2,000 |
+| 200 handovers a second, blocking | 0.52 ms | 0.54 ms | 9 MB | none of 2,000 |
+| 1,000 handovers a second, blocking | 0.41 ms | 0.37 ms | 10 MB | none of 10,000 |
+| 200 handovers a second, streamed | 0.48 ms | 0.60 ms | 9 MB | none of 2,000 |
 
 The same measurement for tool calls at a web address, with every call carrying a tool
 digest so that the hashing is in the figure. `examples/mcp-web-tools/measure.sh` is the
@@ -238,13 +239,13 @@ harness.
 
 | | Added p50 | Added p99 | Resident | Dropped |
 | --- | --- | --- | --- | --- |
-| 200 tool calls a second, blocking | 0.56 ms | 0.66 ms | 9 MB | none of 2,000 |
-| 1,000 tool calls a second, blocking | 0.50 ms | 0.43 ms | 9 MB | none of 10,000 |
-| 200 tool calls a second, streamed | 0.52 ms | 0.63 ms | 9 MB | none of 2,000 |
+| 200 tool calls a second, blocking | 0.51 ms | 0.35 ms | 9 MB | none of 2,000 |
+| 1,000 tool calls a second, blocking | 0.43 ms | 0.46 ms | 10 MB | none of 10,000 |
+| 200 tool calls a second, streamed | 0.42 ms | 0.43 ms | 9 MB | none of 2,000 |
 
-Above about 2,000 handovers a second the recorder forwards faster than it can sign.
-20,000 calls fired at once were all forwarded, at 24 MB resident, and 15,653 observations
-were dropped before they became receipts rather than held in memory. That is the designed
+Above about 2,000 handovers a second the recorder forwards faster than it can sign. Calls
+fired all at once are all forwarded, and the observations the writer cannot keep up with
+are dropped before they become receipts rather than held in memory. That is the designed
 behaviour and not a graceful one: a dropped observation holds no sequence number, so the
 chain cannot show the gap. It is counted and printed, and it is the case public anchoring
 exists to close.

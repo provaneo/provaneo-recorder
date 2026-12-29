@@ -392,7 +392,10 @@ for each handover and each tool call. Which of the two a request is, it reads fr
 request. Unlike the tap it *can* refuse a call, which is why it is the shape where
 enforced policy and `fail_closed` mean anything, and why `init` asks that question
 separately. Added round trip at 1,000 handovers a minute, the same rate as the tap's
-figure above: 1.15 ms at the 99th percentile, 9 MB resident. See [docs/gateway.md](docs/gateway.md).
+figure above: 0.73 ms at the median and 0.82 ms at the 99th percentile, 9 MB resident. A
+handover costs more than a tool call through the tap, because an HTTP request and its
+receipt carry more than a line through a pipe, and a handover receipt also carries the task
+and the context. See [docs/gateway.md](docs/gateway.md).
 
 A gateway needs a configuration of its own, because the `init` in the quickstart writes one
 for the tap and the recorder refuses to run a tap's configuration here.
@@ -488,11 +491,12 @@ address, A2A from captures, policy evaluation, the signed hash chain, `verify`, 
 anchoring to a witness, delivery to a collector, facets you declare about your own
 arguments, the recorder's own counters and spans for a monitoring tool you already run,
 and a signature over a rule bundle that the recorder checks before it uses the rules. The tap, measured at 1,000 actions a
-minute for five minutes: 11 MB resident, about 1 millisecond added to a tool call at the
-99th percentile, nothing dropped. The gateway, at the same rate of 1,000 handovers a minute: 9 MB resident, 1.15 ms
-added at the 99th percentile, nothing dropped. At 1,000 a second it is 0.46 ms added, which
-is lower because a higher rate batches the work more tightly, so it is quoted with its
-rate or not at all.
+minute for five minutes: 6.8 MB resident, 0.28 ms added to a tool call at the median and
+0.42 ms at the 99th percentile, nothing dropped. The gateway, at the same rate of 1,000
+handovers a minute: 9 MB resident, 0.73 ms added at the median and 0.82 ms at the 99th,
+nothing dropped. At 1,000 a second it is 0.38 ms added at the median, which is lower
+because each call is a fraction of its size at that rate, so it is quoted with its rate or
+not at all. All of it taken on 28 December 2026 against the published 0.1.15 binary.
 [docs/load.md](docs/load.md) and [docs/gateway.md](docs/gateway.md) have the methods.
 
 What this download does not do, so that nothing above is read as more than it says. It
