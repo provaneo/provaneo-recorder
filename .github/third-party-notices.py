@@ -14,12 +14,16 @@ Where the text comes from, in this order:
    while its project has one. Each entry was read and quoted by hand, because a notice
    fetched at build time is a notice nobody checked.
 
-A component with neither stops the build. An archive that silently carried fewer notices
-than the binary has parts would be worse than one that carries none, because it would look
-complete.
+A component with neither stops the build, and so does a component whose package carries no
+text while its SPDX expression does. An archive that silently carried fewer notices than the
+binary has parts would be worse than one that carries none, because it would look complete.
+Naming a licence is not carrying it: a reader who has only the name has to go and find the
+text somewhere else, which is the thing the licences ask us to spare them.
 
-It reads the graph for one target rather than the whole workspace, so each archive
-carries the notices of the parts in that archive's binary and no others.
+It walks out from the published binary's own package rather than over the whole workspace,
+following the dependencies it is built from and leaving the dev-dependencies and the other
+members' dependencies alone, so each archive names the parts in that archive's binary and no
+others. Run it after the build, which is what unpacks the sources it reads.
 
 Usage: third-party-notices.py <output> [--target <triple>] [--selftest]
 """
@@ -48,6 +52,10 @@ QUOTED = {
 
 # Ours. They are in the archive already, under their own names.
 OURS = re.compile(r"^(recorder|receipt)(-|$)")
+
+# The package the release builds: `cargo build -p recorder`. The graph is walked out from
+# here, so what the file names and what the binary is made of are the same list.
+BINARY = "recorder"
 
 TEXT_NAMES = re.compile(r"^(LICENSE|LICENCE|NOTICE|COPYRIGHT|COPYING|AUTHORS)", re.I)
 
@@ -90,9 +98,41 @@ def graph(target=None):
     return json.loads(answer.stdout)
 
 
+def built_into(metadata, root=BINARY):
+    """The packages the binary is built from: its own, and what it reaches that is not a
+    dev-dependency. Walked rather than taken whole, because the workspace holds members
+    this archive does not carry and tests that are never shipped."""
+    nodes = {node["id"]: node for node in (metadata.get("resolve") or {}).get("nodes", [])}
+    starts = [
+        package["id"]
+        for package in metadata.get("packages", [])
+        if package.get("name") == root
+    ]
+    if not starts:
+        raise LookupError(root)
+    seen = set()
+    pending = list(starts)
+    while pending:
+        identifier = pending.pop()
+        if identifier in seen:
+            continue
+        seen.add(identifier)
+        for dependency in nodes.get(identifier, {}).get("deps", []):
+            kinds = dependency.get("dep_kinds") or [{"kind": None}]
+            # A dependency reached only as a dev-dependency builds the tests and is in no
+            # archive. One reached any other way is either in the binary or made it.
+            if all(kind.get("kind") == "dev" for kind in kinds):
+                continue
+            pending.append(dependency["pkg"])
+    return seen
+
+
 def components(metadata):
     members = set(metadata.get("workspace_members", []))
+    inside = built_into(metadata)
     for package in metadata.get("packages", []):
+        if package.get("id") not in inside:
+            continue
         if package.get("id") in members:
             continue
         name, version = package.get("name"), package.get("version")
@@ -140,12 +180,6 @@ def build(metadata, roots):
             lines.append(f"--- notice quoted from {where} ---")
             lines.append(text)
             lines.append("")
-        elif terms:
-            lines.append(
-                "This package carries no licence or notice file of its own. Its terms are"
-            )
-            lines.append("the SPDX expression above.")
-            lines.append("")
         else:
             missing.append(f"{name} {version}")
     return "\n".join(lines) + "\n", entries, carried, quoted, missing
@@ -163,13 +197,24 @@ def selftest():
         (crates / "withtext-1.0.0" / "LICENSE-MIT").write_text("Copyright 2026 Somebody")
         roots = {"withtext-1.0.0": crates / "withtext-1.0.0"}
 
-        def graph_with(parts):
+        def graph_with(parts, dev=(), root=BINARY):
+            """A graph whose binary depends on every part given, and on `dev` only for its
+            tests. The walk is the thing under test, so the resolve nodes are real."""
+            packages = [{"id": f"{root} 0.0.0", "name": root, "version": "0.0.0"}]
+            packages += [
+                {"id": f"{n} {v}", "name": n, "version": v, "license": e}
+                for n, v, e in list(parts) + list(dev)
+            ]
+            deps = [
+                {"pkg": f"{n} {v}", "dep_kinds": [{"kind": None}]} for n, v, _ in parts
+            ]
+            deps += [
+                {"pkg": f"{n} {v}", "dep_kinds": [{"kind": "dev"}]} for n, v, _ in dev
+            ]
             return {
-                "workspace_members": [],
-                "packages": [
-                    {"id": f"{n} {v}", "name": n, "version": v, "license": e}
-                    for n, v, e in parts
-                ],
+                "workspace_members": [f"{root} 0.0.0"],
+                "packages": packages,
+                "resolve": {"nodes": [{"id": f"{root} 0.0.0", "deps": deps}]},
             }
 
         body, _, carried, _, missing = build(
@@ -188,17 +233,40 @@ def selftest():
         if missing != ["mystery 1.0.0"]:
             failures.append("a component with no licence at all should stop the build")
 
+        # The floor. A package that states MIT and ships no text used to be written out as
+        # a line naming the licence, which reads as complete and is not.
+        _, _, _, _, missing = build(graph_with([("named", "1.0.0", "MIT")]), roots)
+        if missing != ["named 1.0.0"]:
+            failures.append("a licence named but not carried should stop the build")
+
         _, entries, _, _, _ = build(
             graph_with([("recorder-core", "0.1.16", "Apache-2.0")]), roots
         )
         if entries:
             failures.append("our own crates should not be listed as third-party")
 
+        # The narrowing. A dev-dependency builds the tests and is in no archive.
+        _, entries, _, _, _ = build(
+            graph_with(
+                [("withtext", "1.0.0", "MIT")], dev=[("onlyfortests", "2.0.0", "MIT")]
+            ),
+            roots,
+        )
+        if [name for name, _, _ in entries] != ["withtext"]:
+            failures.append("a dev-dependency should not be in the archive's notices")
+
+        try:
+            build({"workspace_members": [], "packages": [], "resolve": {"nodes": []}}, roots)
+        except LookupError:
+            pass
+        else:
+            failures.append("a graph with no binary to walk out from should be refused")
+
     for failure in failures:
         print(f"::error title=Third-party notices::{failure}")
     if failures:
         return 1
-    print("The notice writer answers all 4 cases correctly.")
+    print("The notice writer answers all 7 cases correctly.")
     return 0
 
 
@@ -226,14 +294,9 @@ def main():
         print("Usage: third-party-notices.py <output> [--target <triple>]", file=sys.stderr)
         return 2
     output = arguments[0]
-    roots = registry_roots()
-    if not roots:
-        print(
-            "::error title=Third-party notices::The cargo registry cache is empty, so no "
-            "crate's own licence text can be read. Run this after the build, not before.",
-            file=sys.stderr,
-        )
-        return 1
+    # The graph first, then the cache it left behind: reading the graph is itself what
+    # unpacks a crate cargo has only downloaded, so asking about the cache before cargo
+    # has resolved anything would refuse a run that was going to work.
     try:
         metadata = graph(target)
     except FileNotFoundError:
@@ -252,19 +315,40 @@ def main():
         )
         print(failure.stderr, file=sys.stderr)
         return 1
-    body, entries, carried, quoted, missing = build(metadata, roots)
+    roots = registry_roots()
+    if not roots:
+        print(
+            "::error title=Third-party notices::The cargo registry cache holds no unpacked "
+            "crate, so no package's own licence text can be read. This runs after the "
+            "build, which is what unpacks them.",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        body, entries, carried, quoted, missing = build(metadata, roots)
+    except LookupError:
+        print(
+            f"::error title=Third-party notices::No package named {BINARY} is in the graph, "
+            "so there is no binary to walk out from. If the package has been renamed, "
+            "BINARY in this script has to be renamed with it.",
+            file=sys.stderr,
+        )
+        return 1
     for entry in missing:
         print(
-            f"::error title=Third-party notices::{entry} has no licence text and no SPDX "
-            "expression, so this archive cannot say what its terms are.",
+            f"::error title=Third-party notices::{entry} carries no licence or notice text "
+            "in its own package, so this archive would name its terms without carrying "
+            "them. Read the project's notice, then add it to QUOTED in this script with "
+            "the address it was read from. If the cache has no source for it, the build "
+            "did not compile it and this file should not be naming it.",
             file=sys.stderr,
         )
     if missing:
         return 1
     Path(output).write_text(body, encoding="utf-8")
     print(
-        f"{len(entries)} parts: {carried} carry their own text, {quoted} quoted from the "
-        f"project, {len(entries) - carried - quoted} stating only an SPDX expression."
+        f"{len(entries)} parts in the binary: {carried} carry their own text, "
+        f"{quoted} quoted from the project."
     )
     return 0
 
