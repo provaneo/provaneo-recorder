@@ -59,6 +59,36 @@ address it documents for it. The contract is one request: the long-lived token i
 authorization header and `{"tenant":"<your tenant>"}` as the body, answered with
 `{"token": "...", "expires_in": 3600}`.
 
+## Sending them to Provaneo
+
+Everything above works against any collector, ours included. If you have an account,
+this is the configuration for it:
+
+```toml
+[ship]
+endpoint = "https://receipts.provaneo.com/v1/receipts"
+token_endpoint = "https://receipts.provaneo.com/v1/token"
+token_file = "/etc/provaneo/ingest.token"
+```
+
+<!-- These two addresses are published in one other place, as the ship block on
+     provaneo.com/start/ and as the ship field of provaneo.com/recorder/install.json.
+     If the collector ever moves, this copy is the one that goes stale quietly, because
+     it ships inside an archive a reader may have downloaded months earlier. -->
+
+The credential for `token_file` is issued in the console. It is shown once, it looks
+like `prvk1.<identifier>.<secret>`, and it belongs in a file of its own that only the
+user the recorder runs as can read. It submits receipts for one account and does
+nothing else: it cannot read a receipt, read the account or list credentials.
+Revoking it in the console stops it being accepted, and a revoked credential stays
+listed as revoked rather than disappearing.
+
+`token_endpoint` is optional here as everywhere, and setting it means the credential
+in that file stops being what travels, on the terms described above. Everything in
+this guide that is true of a collector you run yourself is true of this one: the
+shipper moves signed bytes, keeps the spool until the collector has answered for a
+batch, and refuses to send a long-lived credential in place of a short-lived token.
+
 ## Running it
 
 ```
