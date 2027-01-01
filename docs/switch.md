@@ -76,7 +76,6 @@ provaneo-recorder switch systems
 | Okta | Available, live-tested |
 | Slack | Available, live-tested |
 | AWS IAM | Available, live-tested |
-| Microsoft Entra | Coming soon |
 
 A connector is **available** only once it has been run against a real account of that
 kind. It does not mean every action in it has been seen to work: Slack's five
@@ -86,11 +85,8 @@ Each connector's own page says which of its actions a live run covered. AWS also
 no call that says whether a deny is being applied yet, so no run shows a deny being
 enforced and neither deny declares a read-back.
 
-Everything else is **coming soon**: visible in `switch systems`, in no plan at all, dry run
-included, and named under the plan's exclusions so that nobody reads a plan as covering it.
-AWS was coming soon for two days after passing against a local mock, because a mock proves
-our code and not the API it stands in for. It moved on 27 December when a real account
-proved what the mock could not, and the mock is still what the recorded cases replay.
+`switch systems` prints which systems this build can reach. That command is the one
+place that answers it, because a status copied onto a page is a status that goes stale.
 
 ### The gateway's own switch interface
 
