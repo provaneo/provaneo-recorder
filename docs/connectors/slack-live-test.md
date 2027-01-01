@@ -46,11 +46,12 @@ back by hand.
 7. In Slack, invite the bot to both channels: in each channel type
    `/invite @switch-live-test` and send it.
 
-8. Copy `crates/switch/slack.settings.toml.template` to `slack.settings.toml` beside it and fill
-   in the token under `[credentials.bot]`. If you also want to exercise step 11a, fill in all
-   three values under `[credentials.app_client]`: the same token, the client id and the client
-   secret. Leave `[estate] api_base` and `[credentials.admin]` empty. Confirm
-   `slack.settings.toml` is ignored by git before you save anything in it.
+8. Copy `examples/slack.settings.toml.template` to `~/.provaneo/slack.settings.toml`, OUTSIDE
+   this repository, and fill in the token under `[credentials.bot]`. If you also want to
+   exercise step 11a, fill in all three values under `[credentials.app_client]`: the same
+   token, the client id and the client secret. Leave `[estate] api_base` and
+   `[credentials.admin]` empty. Keep it outside the tree so that git cannot stage it: this
+   file holds a live bot token and a client secret.
 
    The connector reads none of this. The Slack `EstateClient` does, and it is the only half that
    ever holds a token. If a call fails with `not_authed` or `invalid_auth`, the credential name

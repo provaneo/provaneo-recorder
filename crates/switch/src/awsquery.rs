@@ -174,13 +174,13 @@ mod tests {
     /// read-back depends on.
     #[test]
     fn reads_a_list_of_access_keys() {
-        let xml = r#"<ListAccessKeysResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><ListAccessKeysResult><AccessKeyMetadata><member><UserName>provaneo-key-holder</UserName><AccessKeyId>AKIARZPUZDIKFLVMSMSU</AccessKeyId><Status>Inactive</Status><CreateDate>2026-12-25T05:08:00.422013Z</CreateDate></member></AccessKeyMetadata><IsTruncated>false</IsTruncated></ListAccessKeysResult><ResponseMetadata><RequestId>9o8q</RequestId></ResponseMetadata></ListAccessKeysResponse>"#;
+        let xml = r#"<ListAccessKeysResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><ListAccessKeysResult><AccessKeyMetadata><member><UserName>example-key-holder</UserName><AccessKeyId>AKIAIOSFODNN7EXAMPLE</AccessKeyId><Status>Inactive</Status><CreateDate>2026-12-25T05:08:00.422013Z</CreateDate></member></AccessKeyMetadata><IsTruncated>false</IsTruncated></ListAccessKeysResult><ResponseMetadata><RequestId>9o8q</RequestId></ResponseMetadata></ListAccessKeysResponse>"#;
         let value = read(xml);
         let keys = value["AccessKeyMetadata"]
             .as_array()
             .expect("a list of members becomes an array");
         assert_eq!(keys.len(), 1);
-        assert_eq!(keys[0]["AccessKeyId"], "AKIARZPUZDIKFLVMSMSU");
+        assert_eq!(keys[0]["AccessKeyId"], "AKIAIOSFODNN7EXAMPLE");
         assert_eq!(keys[0]["Status"], "Inactive");
         assert_eq!(value["IsTruncated"], "false");
     }

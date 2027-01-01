@@ -30,8 +30,8 @@ optional, and the token is gone for good).
 ## 1. Make a throwaway private repository
 
 In the `provaneo` organisation on github.com, create a private repository called
-`switch-live-test` or similar. It needs no content. Never use a repository under
-`platform-n53tech`, and never use a repository anything real depends on.
+`switch-live-test` or similar. It needs no content. Never use a repository outside the
+`provaneo` organisation, and never use a repository anything real depends on.
 
 ## 2. Create a test GitHub App
 

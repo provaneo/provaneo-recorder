@@ -27,10 +27,8 @@ one of your systems is named here, on your machine, and none of it is ever sent 
 ```toml
 [switch]
 # The control plane answers only the accounts it was opened for, and your invitation
-# carries the token for yours. Either address below reaches the same service; the second
-# is there because an operator who cannot reach the control plane cannot stop anything.
+# carries the token for yours.
 control_plane = "https://api.provaneo.com"
-# control_plane = "https://provaneo-control.kapil-6d9.workers.dev"
 token_file = "/etc/provaneo/control-plane.token"
 trust_root = "/etc/provaneo/trust-root.json"
 executor_id = "exec-prod-1"
