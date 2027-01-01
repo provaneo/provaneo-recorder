@@ -64,6 +64,11 @@ jobs:
           python3 .github/dependency-review.py --selftest
           python3 .github/dependency-review.py
           python3 .github/sbom.py 0.0.0-check "$RUNNER_TEMP/sbom.cdx.json"
+          # The notice writer too, to a throwaway path. It ships with every release, and a
+          # generator that has stopped working should fail a run on a branch rather than a
+          # release. Its self-test runs first for the reason the licence reader's does.
+          python3 .github/third-party-notices.py --selftest
+          python3 .github/third-party-notices.py "$RUNNER_TEMP/THIRD-PARTY-NOTICES"
 
       # A sentence we have already corrected coming back is not a hypothetical: these
       # were found by reading documents against the binary, which is slow, and an older

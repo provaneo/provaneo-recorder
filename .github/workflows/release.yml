@@ -225,6 +225,23 @@ jobs:
             echo "a configuration with no fail mode was accepted" && exit 1
           fi
 
+      # What is inside the binary, in the parts' own words. The archive has carried our
+      # LICENSE and NOTICE and nobody else's since the first release, while Apache-2.0 asks
+      # that a redistributed work carry the notice text of the Apache-2.0 parts inside it,
+      # and MIT and the BSD family ask for their copyright lines. Cedar makes it concrete:
+      # it is statically linked into every binary we publish, its project carries a NOTICE,
+      # and its published crate carries no licence file at all, so nothing in the build
+      # would have shown it missing. Read for THIS leg's target, so each archive names the
+      # parts in its own binary rather than in somebody else's.
+      - name: The notices of everything inside the binary
+        shell: bash
+        working-directory: provaneo-recorder
+        run: |
+          set -euo pipefail
+          python3 .github/third-party-notices.py --selftest
+          python3 .github/third-party-notices.py THIRD-PARTY-NOTICES \
+            --target "${{ matrix.target }}"
+
       - name: Package
         shell: bash
         working-directory: provaneo-recorder
@@ -237,7 +254,7 @@ jobs:
           else
             cp "target/${{ matrix.target }}/release/provaneo-recorder" "$dir/"
           fi
-          cp README.md INSTALL.md LICENSE NOTICE "$dir/"
+          cp README.md INSTALL.md LICENSE NOTICE THIRD-PARTY-NOTICES "$dir/"
           cp -r docs "$dir/docs"
           cp -r examples "$dir/examples"
           # Deterministic archives. Two identical binaries can otherwise land in two
