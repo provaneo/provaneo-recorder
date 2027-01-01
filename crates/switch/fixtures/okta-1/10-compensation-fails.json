@@ -1,0 +1,57 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "okta/1",
+  "case": "compensation_failed",
+  "note": "The step failed and putting it back failed too. Both are reported, and the plan stays partial, because a compensation that did not work must never read as one that did.",
+  "request": {
+    "action": "deactivate_ai_agent",
+    "stage": 1,
+    "estate": "okta",
+    "estate_instance": "acme-prod",
+    "params": {
+      "agent_id": "agt1b2c3d4EXAMPLE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/workload-principals/api/v2/ai-agents/agt1b2c3d4EXAMPLE/lifecycle/deactivate"
+      },
+      "respond": {
+        "status": 500,
+        "body": {
+          "errorCode": "E0000009",
+          "errorSummary": "Internal server error"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "estate_unreachable",
+    "code": "500"
+  },
+  "compensation": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/workload-principals/api/v2/ai-agents/agt1b2c3d4EXAMPLE/lifecycle/activate"
+        },
+        "respond": {
+          "status": 403,
+          "body": {
+            "errorCode": "E0000006",
+            "errorSummary": "You do not have permission to perform the requested action."
+          }
+        }
+      }
+    ],
+    "expect": {
+      "state": "failed",
+      "reason": "not_permitted",
+      "code": "403"
+    }
+  }
+}

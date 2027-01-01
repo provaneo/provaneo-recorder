@@ -1,0 +1,20 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "read_back_restriction_no_identifiers",
+  "note": "The step named the app and neither the workspace nor the org, so there is no list to ask for. A read that was not made is unavailable, and nothing is sent.",
+  "request": {
+    "action": "restrict_app_install",
+    "stage": 1,
+    "estate": "slack",
+    "estate_instance": "acme-org",
+    "params": {
+      "app_id": "A0123ABCDE"
+    }
+  },
+  "exchanges": [],
+  "expect_probe": {
+    "state": "unavailable",
+    "observed": {}
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "read_back_still_present",
+  "note": "A live token. The read-back says the access is still there, which is never written up as a confirmation: this is precisely the case where the withdrawal did not take.",
+  "request": {
+    "action": "revoke_bot_token",
+    "stage": 4,
+    "estate": "slack",
+    "estate_instance": "acme-workspace",
+    "params": {}
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/auth.test",
+        "credential": "bot"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "url": "https://acme.slack.com/",
+          "team": "Acme",
+          "user": "refund_bot",
+          "team_id": "T0123ABCDE",
+          "user_id": "U0456FGHIJ",
+          "bot_id": "B0789KLMNO"
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "still_present",
+    "observed": {
+      "token": "accepted",
+      "team_id": "T0123ABCDE",
+      "bot_id": "B0789KLMNO"
+    }
+  }
+}

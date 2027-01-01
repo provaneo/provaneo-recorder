@@ -1,0 +1,39 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "reset_user_sessions",
+  "note": "An agent that signs in as a member rather than as an app. This is the only action here that reaches a token free route into the workspace, and nobody can sign the person back in.",
+  "request": {
+    "action": "reset_user_sessions",
+    "stage": 2,
+    "estate": "slack",
+    "estate_instance": "acme-org",
+    "params": {
+      "slack_user_id": "W0123ABCDE",
+      "team_id": "T0123ABCDE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/admin.users.session.reset",
+        "body": {
+          "user_id": "W0123ABCDE"
+        },
+        "credential": "admin"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "ok": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "ok"
+  }
+}

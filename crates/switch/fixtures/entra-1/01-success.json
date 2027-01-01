@@ -1,0 +1,35 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "entra/1",
+  "case": "success",
+  "note": "The ordinary case for a workload identity. Entra disables the service principal, which stops it being issued any further token.",
+  "request": {
+    "action": "disable_service_principal",
+    "stage": 1,
+    "estate": "entra",
+    "estate_instance": "acme-tenant",
+    "params": {
+      "service_principal_id": "7f8c9a10-2b3c-4d5e-8f90-1a2b3c4d5e6f"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PATCH",
+        "path": "/servicePrincipals/7f8c9a10-2b3c-4d5e-8f90-1a2b3c4d5e6f",
+        "body": {
+          "accountEnabled": false
+        }
+      },
+      "respond": {
+        "status": 204,
+        "body": {}
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "204"
+  }
+}

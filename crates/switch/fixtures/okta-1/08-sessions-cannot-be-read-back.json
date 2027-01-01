@@ -1,0 +1,20 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "okta/1",
+  "case": "read_back_not_supported",
+  "note": "Okta publishes no call that lists a user's sessions, so the only record of a session clear is Okta's own answer to it. The probe says so and makes no call, rather than reading something adjacent and calling it confirmation.",
+  "request": {
+    "action": "clear_user_sessions",
+    "stage": 2,
+    "estate": "okta",
+    "estate_instance": "acme-prod",
+    "params": {
+      "user_id": "00u1a9ztv2QkLmN0h7"
+    }
+  },
+  "exchanges": [],
+  "expect_probe": {
+    "state": "not_supported",
+    "observed": {}
+  }
+}

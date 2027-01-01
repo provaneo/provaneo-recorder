@@ -1,0 +1,18 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "plan_named_no_role",
+  "note": "A plan that reached the connector without the parameter the action needs. Refused before any call is made, as an invalid request, so nothing is sent to AWS on a guess.",
+  "request": {
+    "action": "deny_all",
+    "stage": 3,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {}
+  },
+  "exchanges": [],
+  "expect": {
+    "state": "failed",
+    "reason": "invalid_request"
+  }
+}

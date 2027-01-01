@@ -1,0 +1,36 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "okta/1",
+  "case": "read_back",
+  "note": "Stage five. The application reads back as inactive, which is the one answer that means Okta will issue no further token for it.",
+  "request": {
+    "action": "deactivate_app",
+    "stage": 1,
+    "estate": "okta",
+    "estate_instance": "acme-prod",
+    "params": {
+      "app_id": "0oa1b2c3d4EXAMPLE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "GET",
+        "path": "/api/v1/apps/0oa1b2c3d4EXAMPLE"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "id": "0oa1b2c3d4EXAMPLE",
+          "status": "INACTIVE"
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "confirmed_absent",
+    "observed": {
+      "status": "INACTIVE"
+    }
+  }
+}

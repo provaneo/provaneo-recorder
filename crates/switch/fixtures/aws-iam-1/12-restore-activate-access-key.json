@@ -1,0 +1,39 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "restore_activate_access_key",
+  "note": "A restore plan runs the undo forward, so the action that puts the key back is an action in its own right and has a case of its own. It names the same key the plan named, so it cannot switch on a key that was already off before the switch-off started.",
+  "request": {
+    "action": "activate_access_key",
+    "stage": 1,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "user_name": "acme-refund-bot-key-holder",
+      "access_key_id": "AKIAIOSFODNN7EXAMPLE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "UpdateAccessKey",
+          "UserName": "acme-refund-bot-key-holder",
+          "AccessKeyId": "AKIAIOSFODNN7EXAMPLE",
+          "Status": "Active"
+        }
+      },
+      "respond": {
+        "status": 200,
+        "body": {}
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "200"
+  }
+}

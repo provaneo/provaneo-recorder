@@ -1,0 +1,143 @@
+# Settings for the off switch connectors' live tests.
+#
+# This file is the template and is the only copy that belongs in git. Fill in a copy of
+# it, keep that copy out of git and out of any message, and point the tests at it:
+#
+#   cp switch-connectors.example.toml ~/.provaneo/switch-connectors.toml
+#   export PROVANEO_SWITCH_SETTINGS=~/.provaneo/switch-connectors.toml
+#   cargo test -p recorder-switch --features live -- --ignored --nocapture
+#
+# With no settings file the live tests report themselves as skipped and the rest of the
+# suite runs as usual, so a developer with no accounts is never blocked.
+#
+# Filling this in lets the live test run. It does not make a connector available: the
+# connector's own declaration says coming_soon until that test has passed, and changing
+# the declaration is a separate, deliberate edit.
+#
+# Every account named here must be a test account, and every object named must exist only
+# for this test. The live test switches the thing off and puts it back, and a half-run
+# test leaves it off.
+
+[okta]
+# The org, with no trailing slash. A free Integrator org from developer.okta.com is
+# enough: it allows ten active users.
+org_url = ""
+# An API token from Security, API, Tokens. Okta recommends an OAuth service application
+# with private_key_jwt for anything long-lived, because an API token is not scoped and
+# carries the privileges of the admin who created it. A token is fine for a test org.
+api_token = ""
+# An application that exists only for this test. The test deactivates it and activates it.
+test_app_id = ""
+# A user that exists only for this test. The test suspends them and unsuspends them.
+test_user_id = ""
+
+[entra]
+# The directory (tenant) id.
+tenant_id = ""
+# The application (client) id of the app registration the test signs in as. It needs the
+# application permission Application.ReadWrite.OwnedBy, with admin consent granted, and
+# it must own the test service principal below. Add User.RevokeSessions.All and
+# User.EnableDisableAccount.All only if the user actions are being tested too.
+client_id = ""
+# A client secret for that app registration.
+client_secret = ""
+# The object id of a service principal that exists only for this test, owned by the app
+# above. Its object id, not its application id. The test disables it and enables it.
+test_service_principal_id = ""
+# Leave these unless a sovereign cloud says otherwise.
+# graph_base_url = "https://graph.microsoft.com/v1.0"
+# login_base_url = "https://login.microsoftonline.com"
+
+[aws]
+# A key for an IAM user or role whose only permissions are the ones in
+# docs/connectors/aws-iam.md. It must not be able to change its own permissions.
+access_key_id = ""
+secret_access_key = ""
+# Only for a temporary credential.
+# session_token = ""
+account_id = ""
+region = "us-east-1"
+# A role that exists only for this test and that nothing real assumes. The test puts an
+# unconditional deny on it and removes it again.
+test_role_name = ""
+# Set this to run against a local mock instead of AWS, for example
+# "http://127.0.0.1:5000". A mock proves our code and not the API: no mock in reach
+# evaluates an AWS condition key, so a green mock run says nothing about whether a deny
+# actually denies, and the connector stays coming_soon after one.
+# endpoint_url = ""
+# An IAM user and one of its access keys, both existing only for this test. Given
+# together they exercise the one absence AWS really does publish: a key that reads back
+# inactive. Leave them out and that part of the test reports that it was not run.
+# test_user_name = ""
+# test_access_key_id = ""
+# Settings for the off switch connectors' live tests.
+#
+# This file is the template and is the only copy that belongs in git. Fill in a copy of
+# it, keep that copy out of git and out of any message, and point the tests at it:
+#
+#   cp switch-connectors.example.toml ~/.provaneo/switch-connectors.toml
+#   chmod 600 ~/.provaneo/switch-connectors.toml
+#   export PROVANEO_SWITCH_SETTINGS=~/.provaneo/switch-connectors.toml
+#   cargo test -p recorder-switch --features live -- --ignored --nocapture
+#
+# With no settings file the live tests report themselves as skipped and the rest of the
+# suite runs as usual, so a developer with no accounts is never blocked.
+#
+# Filling this in lets the live test run. It does not make a connector available: the
+# connector's own declaration says coming_soon until that test has passed, and changing
+# the declaration is a separate, deliberate edit.
+#
+# Every account named here must be a test account, and every object named must exist only
+# for this test. The live test switches the thing off and puts it back, and a half-run
+# test leaves it off.
+#
+# The Okta, Entra and AWS sections live in the copy of this file that comes with those
+# three connectors. The two merge into one file with one section per estate.
+
+[github]
+# Leave this unless the account is GitHub Enterprise Server, where the API sits under a
+# path of its own: https://HOST/api/v3. A trailing slash is trimmed either way.
+# api_base = "https://api.github.com"
+# The numeric app id, from the app's own settings page. Used as the JWT issuer where the
+# app has no client id, which is every app created before GitHub started showing one.
+app_id = ""
+# The app's client id, Iv1. or Iv23 followed by hex, on the same page. GitHub recommends
+# it over the numeric id and accepts either, so it is used in preference where it is here.
+# client_id = ""
+# Where the .pem GitHub generated sits on disk, readable only by you. A path and not the
+# key itself, so that the key is never in this file, in a backup of it, or in a message.
+private_key_path = ""
+# The installation the test suspends and unsuspends. It must be an installation of the
+# test app on a throwaway repository and nothing else. Between the two steps the app
+# genuinely cannot act.
+test_installation_id = ""
+# An installation access token this runner minted and still holds. Only
+# DELETE /installation/token takes it, because that endpoint is authenticated with the
+# very token it revokes and accepts nothing else. Leave it out and the part of the test
+# that revokes a token reports that it was not run. Revoking cannot be undone.
+# installation_token = ""
+
+[slack]
+# Scheme and host only. The connector emits the whole path including /api, so this
+# overrides the host and nothing else.
+# api_base = "https://slack.com"
+# The agent app's own bot token, xoxb-. Revoking it and testing it need no scope at all.
+bot_token = ""
+# An Enterprise Grid org administrator's user token, xoxp-, for the four admin methods.
+# Leave it out on a workspace that is not on Grid and the admin part of the test reports
+# that it was not run.
+# admin_token = ""
+# The app's client id and client secret, from the app's Basic Information page. Only
+# apps.uninstall takes them, and Slack wants them in the body rather than in a bearer
+# header, which is why they are credentials here like the tokens are. All three values
+# apps.uninstall sends must come from the same app.
+# client_id = ""
+# client_secret = ""
+# The token apps.uninstall sends in its body. It must be a token of the installation being
+# uninstalled, which is what bot_token above already is, so set this only where the
+# installation's token is not the one the runner uses for everything else.
+# uninstall_token = ""
+# The app the read-back looks for in the org's restricted-apps list, and the workspace the
+# admin methods are scoped to.
+# test_app_id = ""
+# test_team_id = ""
