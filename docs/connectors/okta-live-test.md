@@ -24,7 +24,7 @@ The output is in `proof/okta-live-run-2026-12-27.txt`.
 ## The account it needs
 
 A free Integrator org from developer.okta.com. No card. The full click-by-click setup is in
-`/mnt/project-files/switch/accounts/okta-test-account-steps.md` and is not repeated here.
+our own account notes, which are not published, and is not repeated here.
 
 The token must belong to a **second admin**, not to a super admin. A token carries the
 privileges of whoever created it, super admin cannot be removed from the only super admin,

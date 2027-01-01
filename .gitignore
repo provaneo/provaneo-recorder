@@ -4,3 +4,11 @@ node_modules/
 /run/
 /examples/switch-demo/run/
 /examples/switch-demo/recording/
+
+# Live-test credentials. The connector pages tell a reader to fill these in with a real
+# bot token, client secret or App private key, so they must never be stageable. The
+# tracked templates end in .template and the example ends in .example.toml, so neither
+# matches these.
+*.settings.toml
+switch-connectors.toml
+proof/
