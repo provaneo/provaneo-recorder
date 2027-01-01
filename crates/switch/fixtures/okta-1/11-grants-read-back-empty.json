@@ -1,0 +1,33 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "okta/1",
+  "case": "read_back_grants_empty",
+  "note": "The user's consents were withdrawn and the list reads back empty, so Okta will mint no new token on their behalf. It says nothing about a token already issued, which is what the reach sentence is for.",
+  "request": {
+    "action": "revoke_user_grants",
+    "stage": 2,
+    "estate": "okta",
+    "estate_instance": "acme-prod",
+    "params": {
+      "user_id": "00u1a9ztv2QkLmN0h7"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "GET",
+        "path": "/api/v1/users/00u1a9ztv2QkLmN0h7/grants"
+      },
+      "respond": {
+        "status": 200,
+        "body": []
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "confirmed_absent",
+    "observed": {
+      "grants": 0
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "clear_app_resolution",
+  "note": "The undo for a restriction, as a step of its own in a restore plan. clearResolution and not approve: approving grants the app a standing it may never have had, while clearing the resolution removes the decision this connector made and leaves the org's own policy to decide.",
+  "request": {
+    "action": "clear_app_resolution",
+    "stage": 1,
+    "estate": "slack",
+    "estate_instance": "acme-org",
+    "params": {
+      "app_id": "A0123ABCDE",
+      "team_id": "T0123ABCDE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/admin.apps.clearResolution",
+        "body": {
+          "app_id": "A0123ABCDE",
+          "team_id": "T0123ABCDE"
+        },
+        "credential": "admin"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "ok": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "ok"
+  }
+}

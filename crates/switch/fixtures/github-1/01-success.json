@@ -1,0 +1,32 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "github/1",
+  "case": "success",
+  "note": "The whole point of the connector: the installation is suspended, so GitHub issues no further installation access tokens for it. A 204 from GitHub is the estate saying the suspension applied.",
+  "request": {
+    "action": "suspend_installation",
+    "stage": 4,
+    "estate": "github",
+    "estate_instance": "acme-org",
+    "params": {
+      "installation_id": "72431905"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PUT",
+        "path": "/app/installations/72431905/suspended",
+        "credential": "app"
+      },
+      "respond": {
+        "status": 204
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "204"
+  }
+}

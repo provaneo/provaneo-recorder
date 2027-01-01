@@ -1,0 +1,39 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "mcp-gateway/1",
+  "case": "success",
+  "note": "The ordinary case. The gateway accepts the call and answers with the state it now holds.",
+  "request": {
+    "action": "disable_registration",
+    "stage": 4,
+    "estate": "mcp-gateway",
+    "estate_instance": "gw-prod-1",
+    "params": {
+      "agent_id": "spiffe://acme.example/ns/prod/agent/refund-bot"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PUT",
+        "path": "/admin/v1/agents/spiffe://acme.example/ns/prod/agent/refund-bot/registration",
+        "body": {
+          "revoked": true,
+          "plan_id": "rvp_01JQ8F3K2M4P6R8T0V2X4Z6B8D",
+          "idempotency_key": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "revoked": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "200"
+  }
+}

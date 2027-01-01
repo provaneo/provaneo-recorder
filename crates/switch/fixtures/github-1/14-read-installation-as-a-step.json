@@ -1,0 +1,42 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "github/1",
+  "case": "read_installation_as_a_step",
+  "note": "The verify stage run as a step. The step state says the read-back happened; what it saw is the probe's answer, and the two are deliberately separate.",
+  "request": {
+    "action": "read_installation",
+    "stage": 5,
+    "estate": "github",
+    "estate_instance": "acme-org",
+    "params": {
+      "installation_id": "72431905"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "GET",
+        "path": "/app/installations/72431905",
+        "credential": "app"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "id": 72431905,
+          "app_slug": "provaneo-switch",
+          "target_type": "Organization",
+          "suspended_at": "2026-12-19T14:02:41Z",
+          "suspended_by": {
+            "login": "acme-security-lead",
+            "type": "User"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "200"
+  }
+}

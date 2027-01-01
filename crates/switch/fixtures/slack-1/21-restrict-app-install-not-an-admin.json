@@ -1,0 +1,41 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "restrict_app_install_not_an_admin",
+  "note": "The admin token belongs to someone who is not an org admin, or to an app installed to one workspace rather than to the org. Nothing was restricted.",
+  "request": {
+    "action": "restrict_app_install",
+    "stage": 1,
+    "estate": "slack",
+    "estate_instance": "acme-org",
+    "params": {
+      "app_id": "A0123ABCDE",
+      "team_id": "T0123ABCDE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/admin.apps.restrict",
+        "body": {
+          "app_id": "A0123ABCDE",
+          "team_id": "T0123ABCDE"
+        },
+        "credential": "admin"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "ok": false,
+          "error": "not_an_admin"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "not_permitted",
+    "code": "not_an_admin"
+  }
+}

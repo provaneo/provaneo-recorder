@@ -1,0 +1,20 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "reset_user_sessions_no_member",
+  "note": "The plan carried no member id, so there is nobody to sign out. The step fails before any request is made, and a misconfigured plan never reaches a customer workspace.",
+  "request": {
+    "action": "reset_user_sessions",
+    "stage": 2,
+    "estate": "slack",
+    "estate_instance": "acme-org",
+    "params": {
+      "team_id": "T0123ABCDE"
+    }
+  },
+  "exchanges": [],
+  "expect": {
+    "state": "failed",
+    "reason": "invalid_request"
+  }
+}

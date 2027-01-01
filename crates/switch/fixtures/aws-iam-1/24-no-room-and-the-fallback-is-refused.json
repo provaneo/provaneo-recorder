@@ -1,0 +1,63 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "no_room_and_the_fallback_is_refused",
+  "note": "The role is full and the credential the switch runs as is not allowed to attach a managed policy. The step reports the refusal it actually got rather than the quota it started with, so the operator is told what to fix.",
+  "request": {
+    "action": "deny_all",
+    "stage": 3,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "role_name": "acme-refund-bot"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "PutRolePolicy",
+          "RoleName": "acme-refund-bot",
+          "PolicyName": "ProvaneoOffSwitchDenyAll",
+          "PolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ProvaneoOffSwitchDenyAll\",\"Effect\":\"Deny\",\"Action\":[\"*\"],\"Resource\":[\"*\"]}]}"
+        }
+      },
+      "respond": {
+        "status": 409,
+        "body": {
+          "Error": {
+            "Code": "LimitExceeded",
+            "Message": "Maximum policy size of 10240 bytes exceeded for role"
+          }
+        }
+      }
+    },
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "AttachRolePolicy",
+          "RoleName": "acme-refund-bot",
+          "PolicyArn": "arn:aws:iam::aws:policy/AWSDenyAll"
+        }
+      },
+      "respond": {
+        "status": 403,
+        "body": {
+          "Error": {
+            "Code": "AccessDenied",
+            "Message": "User is not authorized to perform: iam:AttachRolePolicy"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "not_permitted",
+    "code": "403"
+  }
+}

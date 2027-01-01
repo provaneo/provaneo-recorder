@@ -1,0 +1,36 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "mcp-gateway/1",
+  "case": "read_back_still_present",
+  "note": "The read-back found the agent still active. The probe says so plainly rather than treating a successful call as proof, because the call and the state of the world are two different facts.",
+  "request": {
+    "action": "disable_registration",
+    "stage": 4,
+    "estate": "mcp-gateway",
+    "estate_instance": "gw-prod-1",
+    "params": {
+      "agent_id": "spiffe://acme.example/ns/prod/agent/refund-bot"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "GET",
+        "path": "/admin/v1/agents/spiffe://acme.example/ns/prod/agent/refund-bot/registration"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "revoked": false,
+          "agent_id": "spiffe://acme.example/ns/prod/agent/refund-bot"
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "still_present",
+    "observed": {
+      "registration": "active"
+    }
+  }
+}

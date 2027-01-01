@@ -1,0 +1,54 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "read_back_restriction",
+  "note": "The read-back for a restriction, which is a different read from the token's. The app is on the org's restricted list, which confirms the bar on installing it and says nothing at all about the installation already there.",
+  "request": {
+    "action": "restrict_app_install",
+    "stage": 1,
+    "estate": "slack",
+    "estate_instance": "acme-org",
+    "params": {
+      "app_id": "A0123ABCDE",
+      "team_id": "T0123ABCDE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/admin.apps.restricted.list",
+        "body": {
+          "team_id": "T0123ABCDE",
+          "limit": 1000
+        },
+        "credential": "admin"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "restricted_apps": [
+            {
+              "app": {
+                "id": "A0123ABCDE",
+                "name": "A0123ABCDE"
+              },
+              "date_updated": 1766620800
+            }
+          ],
+          "response_metadata": {
+            "next_cursor": ""
+          }
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "confirmed_absent",
+    "observed": {
+      "app_id": "A0123ABCDE",
+      "install": "restricted"
+    }
+  }
+}

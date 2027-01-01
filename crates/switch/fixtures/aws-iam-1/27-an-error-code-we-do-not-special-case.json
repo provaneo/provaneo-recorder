@@ -1,0 +1,43 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "an_error_code_we_do_not_special_case",
+  "note": "An AWS error code the connector has no rule for. It falls through to the shared reading of the HTTP status rather than being guessed at, which is what keeps the list of codes we do treat specially short and reviewable.",
+  "request": {
+    "action": "deny_all",
+    "stage": 3,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "role_name": "acme-refund-bot"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "PutRolePolicy",
+          "RoleName": "acme-refund-bot",
+          "PolicyName": "ProvaneoOffSwitchDenyAll",
+          "PolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ProvaneoOffSwitchDenyAll\",\"Effect\":\"Deny\",\"Action\":[\"*\"],\"Resource\":[\"*\"]}]}"
+        }
+      },
+      "respond": {
+        "status": 400,
+        "body": {
+          "Error": {
+            "Code": "MalformedPolicyDocument",
+            "Message": "Syntax errors in policy."
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "invalid_request",
+    "code": "400"
+  }
+}

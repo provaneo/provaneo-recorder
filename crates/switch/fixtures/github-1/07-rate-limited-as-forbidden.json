@@ -1,0 +1,37 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "github/1",
+  "case": "rate_limited_as_forbidden",
+  "note": "GitHub answers a rate limit with 403 as well as 429. The connector tests for a rate limit before it asks classify, because classify reads a 403 as not_permitted and a rate limit reported as a permission fault sends an operator to look at app permissions that are not wrong.",
+  "request": {
+    "action": "suspend_installation",
+    "stage": 4,
+    "estate": "github",
+    "estate_instance": "acme-org",
+    "params": {
+      "installation_id": "72431905"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PUT",
+        "path": "/app/installations/72431905/suspended",
+        "credential": "app"
+      },
+      "respond": {
+        "status": 403,
+        "body": {
+          "message": "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+        },
+        "retry_after_ms": 60000
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "rate_limited",
+    "code": "403",
+    "retry_after_ms": 60000
+  }
+}

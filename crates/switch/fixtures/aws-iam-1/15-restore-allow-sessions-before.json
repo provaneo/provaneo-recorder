@@ -1,0 +1,37 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "restore_allow_sessions_before",
+  "note": "The last thing to undo and not the first. It deletes only the policy this connector wrote for the session deny, named separately from the one the AWS console writes, so lifting ours cannot lift somebody else's.",
+  "request": {
+    "action": "allow_sessions_before",
+    "stage": 3,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "role_name": "acme-refund-bot"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "DeleteRolePolicy",
+          "RoleName": "acme-refund-bot",
+          "PolicyName": "ProvaneoOffSwitchDenySessionsBefore"
+        }
+      },
+      "respond": {
+        "status": 200,
+        "body": {}
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "200"
+  }
+}

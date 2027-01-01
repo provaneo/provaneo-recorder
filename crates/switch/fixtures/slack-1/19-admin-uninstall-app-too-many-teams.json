@@ -1,0 +1,23 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "admin_uninstall_app_too_many_teams",
+  "note": "The step names both the workspaces and the org. Slack rejects the two together, so the connector does, and again without sending anything.",
+  "request": {
+    "action": "admin_uninstall_app",
+    "stage": 4,
+    "estate": "slack",
+    "estate_instance": "acme-org",
+    "params": {
+      "app_id": "A0123ABCDE",
+      "team_ids": "T0123ABCDE",
+      "enterprise_id": "E0123ABCDE"
+    }
+  },
+  "exchanges": [],
+  "expect": {
+    "state": "failed",
+    "reason": "invalid_request",
+    "code": "too_many_teams"
+  }
+}

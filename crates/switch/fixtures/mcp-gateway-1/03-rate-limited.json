@@ -1,0 +1,41 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "mcp-gateway/1",
+  "case": "rate_limited",
+  "note": "The gateway asked us to wait. The connector reports the wait it was given and does not retry on its own: retrying is the executor's decision, bounded and visible, not a loop hidden in a connector.",
+  "request": {
+    "action": "disable_registration",
+    "stage": 4,
+    "estate": "mcp-gateway",
+    "estate_instance": "gw-prod-1",
+    "params": {
+      "agent_id": "spiffe://acme.example/ns/prod/agent/refund-bot"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PUT",
+        "path": "/admin/v1/agents/spiffe://acme.example/ns/prod/agent/refund-bot/registration",
+        "body": {
+          "revoked": true,
+          "plan_id": "rvp_01JQ8F3K2M4P6R8T0V2X4Z6B8D",
+          "idempotency_key": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "respond": {
+        "status": 429,
+        "body": {
+          "error": "slow down"
+        },
+        "retry_after_ms": 500
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "rate_limited",
+    "code": "429",
+    "retry_after_ms": 500
+  }
+}

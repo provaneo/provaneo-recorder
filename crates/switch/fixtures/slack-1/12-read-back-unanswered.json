@@ -1,0 +1,30 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "read_back_unanswered",
+  "note": "Slack returned a status instead of an answer. Nothing is known about the token, and a read that was not made never rounds up to confirmation.",
+  "request": {
+    "action": "revoke_bot_token",
+    "stage": 4,
+    "estate": "slack",
+    "estate_instance": "acme-workspace",
+    "params": {}
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/auth.test",
+        "credential": "bot"
+      },
+      "respond": {
+        "status": 503,
+        "body": {}
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "unavailable",
+    "observed": {}
+  }
+}
