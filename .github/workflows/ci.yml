@@ -6,6 +6,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# The default token this workflow is handed would otherwise be whatever the organisation's
+# default is, which on a push to main can be write. Nothing here needs to write anything:
+# a job that needs more says so itself, and a job-level block overrides this one.
+permissions:
+  contents: read
+
 jobs:
   rust:
     # Pinned, not latest: the runner image is part of the toolchain. `ubuntu-latest`
@@ -19,10 +25,10 @@ jobs:
       # tag and this repository's Cargo.lock have to move together: a tag whose receipt-core
       # version disagrees with the lock fails only the --locked builds, which means it goes
       # green here and breaks the release.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           path: provaneo-recorder
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # This repository depends on the reader by path, so the checked-in Cargo.lock
           # records the reader's version. The pin below must therefore move with every
@@ -90,10 +96,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           path: provaneo-recorder
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # This repository depends on the reader by path, so the checked-in Cargo.lock
           # records the reader's version. The pin below must therefore move with every
@@ -104,7 +110,7 @@ jobs:
           repository: provaneo/provaneo-receipt
           ref: v0.1.16
           path: provaneo-receipt
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
 
