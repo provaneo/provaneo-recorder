@@ -1,0 +1,39 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "mcp-gateway/1",
+  "case": "restore",
+  "note": "The undo, as its own step in a restore plan. Letting the agent through again is never automatic and always carries a receipt of its own.",
+  "request": {
+    "action": "enable_registration",
+    "stage": 4,
+    "estate": "mcp-gateway",
+    "estate_instance": "gw-prod-1",
+    "params": {
+      "agent_id": "spiffe://acme.example/ns/prod/agent/refund-bot"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PUT",
+        "path": "/admin/v1/agents/spiffe://acme.example/ns/prod/agent/refund-bot/registration",
+        "body": {
+          "revoked": false,
+          "plan_id": "rvp_01JQ8F3K2M4P6R8T0V2X4Z6B8D",
+          "idempotency_key": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "revoked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "200"
+  }
+}

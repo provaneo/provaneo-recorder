@@ -1,0 +1,63 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "deny_sessions_before",
+  "note": "The second step of stage three. It keeps the sessions issued before the cutoff dead after somebody lifts the unconditional deny, and on its own it stops nothing, which is the whole reason there are two steps.",
+  "request": {
+    "action": "deny_sessions_before",
+    "stage": 3,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "role_name": "acme-refund-bot",
+      "issued_before": "2026-12-25T06:11:34Z"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "PutRolePolicy",
+          "RoleName": "acme-refund-bot",
+          "PolicyName": "ProvaneoOffSwitchDenySessionsBefore",
+          "PolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ProvaneoOffSwitchDenySessionsBefore\",\"Effect\":\"Deny\",\"Action\":[\"*\"],\"Resource\":[\"*\"],\"Condition\":{\"DateLessThan\":{\"aws:TokenIssueTime\":\"2026-12-25T06:11:34Z\"}}}]}"
+        }
+      },
+      "respond": {
+        "status": 200,
+        "body": {}
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "200"
+  },
+  "compensation": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/iam/",
+          "body": {
+            "Action": "DeleteRolePolicy",
+            "RoleName": "acme-refund-bot",
+            "PolicyName": "ProvaneoOffSwitchDenySessionsBefore"
+          }
+        },
+        "respond": {
+          "status": 200,
+          "body": {}
+        }
+      }
+    ],
+    "expect": {
+      "state": "succeeded",
+      "reason": null,
+      "code": "200"
+    }
+  }
+}

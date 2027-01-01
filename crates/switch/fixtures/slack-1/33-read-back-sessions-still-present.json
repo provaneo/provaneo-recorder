@@ -1,0 +1,55 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "read_back_sessions_still_present",
+  "note": "The member is still signed in somewhere. The count is recorded as it was read and the state is still_present, because a reset that Slack accepted and a workspace with no sign-ins left are two different facts.",
+  "request": {
+    "action": "reset_user_sessions",
+    "stage": 2,
+    "estate": "slack",
+    "estate_instance": "acme-org",
+    "params": {
+      "slack_user_id": "W0123ABCDE",
+      "team_id": "T0123ABCDE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/admin.users.session.list",
+        "body": {
+          "team_id": "T0123ABCDE",
+          "user_id": "W0123ABCDE"
+        },
+        "credential": "admin"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "active_sessions": [
+            {
+              "user_id": "W0123ABCDE",
+              "team_id": "T0123ABCDE",
+              "session_id": 1234567890,
+              "created": {
+                "device_hardware": "desktop",
+                "os": "Mac OS X",
+                "os_version": "15.2",
+                "ip": "198.51.100.7"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "still_present",
+    "observed": {
+      "slack_user_id": "W0123ABCDE",
+      "active_sessions": 1
+    }
+  }
+}

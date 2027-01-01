@@ -1,0 +1,21 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "github/1",
+  "case": "invalid_installation_id",
+  "note": "A path traversal attempt in the one identifier a step carries. Installation ids are decimal, so the value is refused outright and never reaches the shape of a request. The fixture records no exchanges because the connector must make none.",
+  "request": {
+    "action": "suspend_installation",
+    "stage": 4,
+    "estate": "github",
+    "estate_instance": "acme-org",
+    "params": {
+      "installation_id": "72431905/../../user/repos"
+    }
+  },
+  "exchanges": [],
+  "expect": {
+    "state": "failed",
+    "reason": "invalid_request",
+    "code": "invalid_param"
+  }
+}

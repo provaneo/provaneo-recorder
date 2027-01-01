@@ -1,0 +1,38 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "roles_anywhere_disabled",
+  "note": "How an agent outside AWS gets in. Disabling the profile stops new credentials being handed out, and the profile reads back disabled.",
+  "request": {
+    "action": "disable_roles_anywhere_profile",
+    "stage": 1,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "profile_id": "1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "GET",
+        "path": "/rolesanywhere/profile/1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "profile": {
+            "profileId": "1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718",
+            "enabled": false
+          }
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "confirmed_absent",
+    "observed": {
+      "enabled": false
+    }
+  }
+}

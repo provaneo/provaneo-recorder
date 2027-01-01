@@ -1,0 +1,30 @@
+[package]
+name = "recorder-switch"
+description = "The customer-side revocation executor: verifies a signed plan, runs connector steps against the customer's own estates with the customer's own credentials, and reports each result."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# The stand-in estate clients and the settings file they read, used by the live tests and
+# by the AWS mock run. Off by default: nothing in a plan's path needs them.
+live = ["dep:toml", "dep:rsa"]
+
+[dependencies]
+receipt-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+base64.workspace = true
+ureq = "3"
+toml = { workspace = true, optional = true }
+rsa = { workspace = true, optional = true }
+
+[dev-dependencies]
+rand.workspace = true
+# Only the tests sign. The executor verifies and never signs: it holds no signing key,
+# which is the point of the plan being signed somewhere else.
+p256 = { workspace = true, features = ["ecdsa"] }

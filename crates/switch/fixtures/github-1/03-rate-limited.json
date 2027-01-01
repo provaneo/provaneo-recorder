@@ -1,0 +1,37 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "github/1",
+  "case": "rate_limited",
+  "note": "GitHub asked us to wait. The connector reports the wait it was given and does not retry on its own: retrying is the executor's decision, bounded and visible, not a loop hidden in a connector.",
+  "request": {
+    "action": "suspend_installation",
+    "stage": 4,
+    "estate": "github",
+    "estate_instance": "acme-org",
+    "params": {
+      "installation_id": "72431905"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PUT",
+        "path": "/app/installations/72431905/suspended",
+        "credential": "app"
+      },
+      "respond": {
+        "status": 429,
+        "body": {
+          "message": "You have exceeded a secondary rate limit."
+        },
+        "retry_after_ms": 60000
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "rate_limited",
+    "code": "429",
+    "retry_after_ms": 60000
+  }
+}

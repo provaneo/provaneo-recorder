@@ -1,0 +1,62 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "entra/1",
+  "case": "partial_failure",
+  "note": "Graph was there but could not serve the write, so the change may or may not have applied. The step fails and the compensating call enables the service principal again.",
+  "request": {
+    "action": "disable_service_principal",
+    "stage": 1,
+    "estate": "entra",
+    "estate_instance": "acme-tenant",
+    "params": {
+      "service_principal_id": "7f8c9a10-2b3c-4d5e-8f90-1a2b3c4d5e6f"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PATCH",
+        "path": "/servicePrincipals/7f8c9a10-2b3c-4d5e-8f90-1a2b3c4d5e6f",
+        "body": {
+          "accountEnabled": false
+        }
+      },
+      "respond": {
+        "status": 503,
+        "body": {
+          "error": {
+            "code": "serviceNotAvailable",
+            "message": "Service is temporarily unavailable."
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "estate_unreachable",
+    "code": "503"
+  },
+  "compensation": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "PATCH",
+          "path": "/servicePrincipals/7f8c9a10-2b3c-4d5e-8f90-1a2b3c4d5e6f",
+          "body": {
+            "accountEnabled": true
+          }
+        },
+        "respond": {
+          "status": 204,
+          "body": {}
+        }
+      }
+    ],
+    "expect": {
+      "state": "succeeded",
+      "reason": null,
+      "code": "204"
+    }
+  }
+}

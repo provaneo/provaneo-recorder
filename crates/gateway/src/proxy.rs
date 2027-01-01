@@ -66,6 +66,14 @@ pub(crate) async fn run(
         ));
     }
 
+    if let Some(admin) = settings.admin.clone() {
+        tokio::spawn(crate::admin::run(
+            admin,
+            Arc::clone(&settings.revocations),
+            Arc::clone(&hooks),
+        ));
+    }
+
     let listener = TcpListener::bind(settings.listen)
         .await
         .map_err(|e| format!("{}: {e}", settings.listen))?;
@@ -331,6 +339,49 @@ async fn proxy(state: Arc<State>, request: Request<Incoming>) -> Result<Response
         }
     };
 
+    // A revocation is the operator's own instruction and not a policy outcome, so it is
+    // acted on in observed mode as well as enforced mode. A customer who presses the
+    // switch and then watches the next call go through would be right to stop believing
+    // anything else this product says.
+    //
+    // It is checked here, after the call has been understood, so that the receipt for a
+    // refused call still names the tool the agent was reaching for. An agent being
+    // switched off is exactly when somebody wants to know what it tried to do next.
+    let declared = caller(&state.settings, &parts.headers).and_then(|caller| {
+        caller
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    });
+    if let Some(agent) = declared.as_deref() {
+        if let Some(entry) = state.settings.revocations.is_revoked(agent) {
+            let started = Instant::now();
+            observed.outcome = json!({
+                "status": "failed",
+                "error_class": "refused_revoked",
+                "code": "revoked",
+                "latency_ms": started.elapsed().as_millis() as u64,
+                "revoked_by_plan": entry.plan_id,
+            });
+            let decision = state.hooks.decide(&observed);
+            state.hooks.record(Observation { observed, decision });
+            state.counters.observed.fetch_add(1, Ordering::Relaxed);
+            state
+                .counters
+                .refused_revoked
+                .fetch_add(1, Ordering::Relaxed);
+            return Ok(refusal(
+                StatusCode::FORBIDDEN,
+                lens.wire(),
+                parsed.as_ref().and_then(|body| body.get("id")).cloned(),
+                "AGENT_REVOKED",
+                "this agent has been switched off at this gateway, so the call was not \
+                 forwarded.",
+                entry.plan_id.map(|plan| ("plan", plan)),
+            ));
+        }
+    }
+
     // The rules are evaluated before the call is forwarded, which is the only point at
     // which a decision can be acted on.
     let decision = state.hooks.decide(&observed);
@@ -352,7 +403,7 @@ async fn proxy(state: Arc<State>, request: Request<Incoming>) -> Result<Response
             parsed.as_ref().and_then(|body| body.get("id")).cloned(),
             "POLICY_DENIED",
             stop.message,
-            rule,
+            rule.map(|rule| ("rule", rule)),
         ));
     }
 
@@ -916,11 +967,14 @@ fn refusal(
     id: Option<Value>,
     reason: &str,
     message: &str,
-    rule: Option<String>,
+    // The one thing that caused this refusal, named for what it is: a rule for a policy
+    // deny, a plan for a revocation. A reader quoting this is quoting evidence, so the
+    // key has to say which of the two it is holding.
+    cause: Option<(&'static str, String)>,
 ) -> Response<Body> {
     let mut metadata = serde_json::Map::new();
-    if let Some(rule) = rule {
-        metadata.insert("rule".into(), json!(rule));
+    if let Some((key, value)) = cause {
+        metadata.insert(key.into(), json!(value));
     }
     let body = if transport == "jsonrpc" {
         json!({
@@ -1318,6 +1372,8 @@ mod tests {
             upstream_timeout_ms: 1000,
             card_refresh_secs: 0,
             selectors: Vec::new(),
+            revocations: Arc::new(crate::revocations::Revocations::default()),
+            admin: None,
         }
     }
 

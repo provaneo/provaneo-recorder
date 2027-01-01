@@ -1,0 +1,40 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "entra/1",
+  "case": "permission_denied",
+  "note": "The runner's application does not hold Application.ReadWrite.OwnedBy for this service principal. Not permitted, so an operator fixes the grant rather than retrying.",
+  "request": {
+    "action": "disable_service_principal",
+    "stage": 1,
+    "estate": "entra",
+    "estate_instance": "acme-tenant",
+    "params": {
+      "service_principal_id": "7f8c9a10-2b3c-4d5e-8f90-1a2b3c4d5e6f"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PATCH",
+        "path": "/servicePrincipals/7f8c9a10-2b3c-4d5e-8f90-1a2b3c4d5e6f",
+        "body": {
+          "accountEnabled": false
+        }
+      },
+      "respond": {
+        "status": 403,
+        "body": {
+          "error": {
+            "code": "Authorization_RequestDenied",
+            "message": "Insufficient privileges to complete the operation."
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "not_permitted",
+    "code": "403"
+  }
+}

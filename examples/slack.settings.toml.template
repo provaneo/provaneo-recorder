@@ -1,0 +1,123 @@
+# Slack connector settings for the off switch.
+#
+# Copy this file to slack.settings.toml beside it and fill in the values. The filled file holds
+# live credentials and never goes in git.
+#
+# Everything here is read by the runner in the customer's own environment, by the Slack
+# EstateClient and not by the connector. The connector names the credential each call needs and
+# never sees one. The control plane is never given any of it: a revocation plan names
+# identifiers and carries no credential, so these values exist only on the machine that runs the
+# executor.
+#
+# Three things are worth knowing before you start.
+#
+# The three admin capabilities, restricting an app, uninstalling it org wide and resetting a
+# member's sessions, work only on a Slack Enterprise Grid plan. On any other plan Slack answers
+# feature_not_enabled, the step is reported as not permitted, and nothing is changed. A customer
+# on Business+ or below fills in [credentials.bot], fills in [credentials.app_client] if they
+# want the uninstall, and leaves [credentials.admin] empty.
+#
+# A token here is the token of the agent you intend to be able to switch off. Pointing this at a
+# different app's token means the off switch withdraws the wrong app's access.
+#
+# Slack is declared coming_soon and the compiler puts it in no plan, dry run included, until it
+# has been run against a live workspace. Filling this file in is the first step of
+# SLACK-LIVE-TEST.md, not a way around that.
+
+[estate]
+# The Slack Web API root. Leave this empty unless you have been told otherwise: the client
+# defaults to https://slack.com/api, and there is no second Slack. The connector emits paths
+# such as /api/auth.revoke and nothing else.
+# Not a secret.
+api_base = ""
+
+# Credentials, by the names the connector uses. Each action names exactly one of these, which is
+# why a customer who wants only the token revocation fills in one block and leaves the rest
+# empty. The runner reads these, uses them and drops them. They are never written to a step
+# result, a receipt or a log, and the recorded test fixtures hold the names and never a value.
+
+[credentials.bot]
+# The agent app's bot token, starting xoxb-.
+# Where to find it: https://api.slack.com/apps, open the agent's app, then
+# OAuth & Permissions > OAuth Tokens > Bot User OAuth Token.
+# Used by revoke_bot_token and by the read_token read-back, as a bearer token. No scope is
+# needed on it for either.
+# This IS a secret. Anyone holding it can act as the agent.
+token = ""
+
+[credentials.admin]
+# An Enterprise Grid org admin user token, starting xoxp-. Leave empty on any other plan.
+# How to get it: an Org Owner creates or opens an app at https://api.slack.com/apps, adds the
+# user token scopes admin.apps:write, admin.apps:read, admin.users:write and admin.users:read
+# under OAuth & Permissions > Scopes > User Token Scopes, installs the app to the ORG and not to
+# a single workspace, then copies OAuth & Permissions > User OAuth Token.
+# The install must cover the whole org. An app installed to one workspace returns
+# not_an_admin or feature_not_enabled on every admin method, whatever scopes it holds.
+# Used as a bearer token by restrict_app_install, clear_app_resolution, admin_uninstall_app,
+# reset_user_sessions, and the restriction and session read-backs.
+# This IS a secret, and it is the most powerful value in this file: it can restrict and
+# uninstall any app in the org and sign any member out.
+token = ""
+
+[credentials.app_client]
+# The app's client identity, which apps.uninstall requires instead of a bearer token alone.
+#
+# This is the one credential of the three that is not a single value. Slack's apps.uninstall
+# needs the token, the client id and the client secret together, sent as form fields, and the
+# client adds all three. The connector emits POST /api/apps.uninstall with no body at all,
+# because every argument the method takes is a credential and none of them is the connector's to
+# send. If the client omits the client id or the client secret, Slack answers bad_client_secret
+# and the failure looks like a connector defect.
+#
+# All three must come from the same app or Slack answers client_id_token_mismatch.
+
+# The same bot token as [credentials.bot], or any token of that installation.
+# This IS a secret.
+token = ""
+
+# The agent app's client id, a number with a dot in it such as 1234567890.9876543210.
+# Where to find it: https://api.slack.com/apps, open the agent's app, then
+# Basic Information > App Credentials > Client ID.
+# Not a secret: it is what tells a reviewer which app was uninstalled.
+client_id = ""
+
+# The agent app's client secret.
+# Where to find it: https://api.slack.com/apps, open the agent's app, then
+# Basic Information > App Credentials > Client Secret, and press Show.
+# This IS a secret.
+client_secret = ""
+
+[identifiers]
+# Not read by the client. These are the values the control plane needs in order to compile a
+# plan whose steps name the right target, and they are listed here so that one person filling in
+# one file collects everything the estate needs. Give them to whoever registers the agent's Slack
+# estate in the console. None of them is a secret.
+
+# The agent app's app id, starting with A, such as A0123ABCDE.
+# Where to find it: https://api.slack.com/apps, open the agent's app, then
+# Basic Information > App Credentials > App ID.
+# Needed by restrict_app_install, clear_app_resolution and admin_uninstall_app.
+app_id = ""
+
+# The workspace id, starting with T, such as T0123ABCDE.
+# Where to find it: in Slack, open any message, choose Copy link, and read the T value from the
+# URL; or Settings & administration > Workspace settings, where it is shown as the workspace ID.
+# Needed by restrict_app_install and clear_app_resolution, by admin_uninstall_app as team_ids,
+# and by reset_user_sessions, whose read-back cannot be made without it.
+team_id = ""
+
+# The Enterprise Grid org id, starting with E, such as E0123ABCDE. Leave empty on any other plan.
+# Where to find it: the org admin dashboard URL at https://app.slack.com/manage, or
+# Organization settings, where it is shown as the enterprise ID.
+# Used instead of team_id when a step should apply across the whole org. Slack rejects both
+# together, so fill in one or the other for a given step, never both. A step that carries both
+# fails as an invalid request before any call is made.
+enterprise_id = ""
+
+# The member id of the account the agent signs in as, starting with W on Enterprise Grid or U on
+# other plans, such as W0123ABCDE.
+# Where to find it: in Slack, open the member's profile, then the three dots, then Copy member ID.
+# Needed by reset_user_sessions, and ONLY when the agent is a member account rather than a Slack
+# app. Leave empty when the agent is an app with a bot token: Slack refuses a session reset on a
+# bot user, and the step would be reported as an invalid request.
+slack_user_id = ""

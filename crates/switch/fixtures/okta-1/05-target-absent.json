@@ -1,0 +1,35 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "okta/1",
+  "case": "target_absent",
+  "note": "This org has never held the application, so there is nothing to withdraw. A skip, not a success: the plan records that nothing was there and does not call it a revocation.",
+  "request": {
+    "action": "revoke_app_tokens",
+    "stage": 2,
+    "estate": "okta",
+    "estate_instance": "acme-prod",
+    "params": {
+      "app_id": "0oa1b2c3d4EXAMPLE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "DELETE",
+        "path": "/api/v1/apps/0oa1b2c3d4EXAMPLE/tokens"
+      },
+      "respond": {
+        "status": 404,
+        "body": {
+          "errorCode": "E0000007",
+          "errorSummary": "Not found: Resource not found"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "skipped",
+    "reason": "target_absent",
+    "code": "404"
+  }
+}

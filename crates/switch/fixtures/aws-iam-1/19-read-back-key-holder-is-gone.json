@@ -1,0 +1,43 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "read_back_key_holder_is_gone",
+  "note": "The IAM user that held the key no longer exists, so the key cannot sign anything. That is a real absence and the check says so, which is not the same as the deny policy case where nothing AWS publishes would show enforcement.",
+  "request": {
+    "action": "deactivate_access_key",
+    "stage": 1,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "user_name": "acme-refund-bot-key-holder",
+      "access_key_id": "AKIAIOSFODNN7EXAMPLE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "ListAccessKeys",
+          "UserName": "acme-refund-bot-key-holder"
+        }
+      },
+      "respond": {
+        "status": 404,
+        "body": {
+          "Error": {
+            "Code": "NoSuchEntity",
+            "Message": "The user with name acme-refund-bot-key-holder cannot be found."
+          }
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "confirmed_absent",
+    "observed": {
+      "present": false
+    }
+  }
+}

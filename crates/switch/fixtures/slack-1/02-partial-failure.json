@@ -1,0 +1,67 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "partial_failure",
+  "note": "The restriction is the only Slack action with an undo, so it is the only one that can honestly fill this case. Slack answered with a 500, which may or may not have applied, and clearing the resolution puts the install policy back where it was.",
+  "request": {
+    "action": "restrict_app_install",
+    "stage": 1,
+    "estate": "slack",
+    "estate_instance": "acme-workspace",
+    "params": {
+      "app_id": "A0123ABCDE",
+      "team_id": "T0123ABCDE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/admin.apps.restrict",
+        "body": {
+          "app_id": "A0123ABCDE",
+          "team_id": "T0123ABCDE"
+        },
+        "credential": "admin"
+      },
+      "respond": {
+        "status": 500,
+        "body": {
+          "ok": false,
+          "error": "internal_error"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "estate_unreachable",
+    "code": "500"
+  },
+  "compensation": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/api/admin.apps.clearResolution",
+          "body": {
+            "app_id": "A0123ABCDE",
+            "team_id": "T0123ABCDE"
+          },
+          "credential": "admin"
+        },
+        "respond": {
+          "status": 200,
+          "body": {
+            "ok": true
+          }
+        }
+      }
+    ],
+    "expect": {
+      "state": "succeeded",
+      "reason": null,
+      "code": "ok"
+    }
+  }
+}
