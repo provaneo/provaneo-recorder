@@ -59,7 +59,7 @@ jobs:
           - { name: Amazon Linux 2023 (glibc 2.34), image: "amazonlinux:2023" }
           - { name: Alpine 3.21 (musl), image: "alpine:3.21" }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Take the published download
         run: tests/other-systems/fetch-release.sh "${{ inputs.tag }}" ${{ matrix.chip.platform }} kit
@@ -113,8 +113,8 @@ jobs:
             call: '{"thought":"Check the quarter figures","nextThoughtNeeded":false,"thoughtNumber":1,"totalThoughts":1}'
             records_as: sequential-thinking-server
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
 
