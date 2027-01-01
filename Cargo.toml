@@ -8,7 +8,6 @@ members = [
     "crates/ship",
     "crates/anchor",
     "crates/gateway",
-    "crates/switch",
     "crates/telemetry",
     "crates/recorder",
 ]
@@ -31,12 +30,6 @@ hmac = "0.12"
 p256 = { version = "0.13", features = ["ecdsa"] }
 base64 = "0.22"
 toml = "0.8"
-# The GitHub app JWT is signed here rather than by a general JWT library, because the only
-# algorithm GitHub accepts is RS256 over three fixed claims, and a library would bring a
-# parser for every other algorithm with it. pkcs1 reads the key GitHub hands out, pkcs8
-# the key most key managers hand back.
-rsa = { version = "0.9", features = ["sha2"] }
-rand = "0.8"
 receipt-core = { path = "../provaneo-receipt/crates/receipt-core" }
 
 # A release build should say nothing about the machine that made it. `strip` removes the

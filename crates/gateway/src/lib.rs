@@ -25,12 +25,10 @@
 //! sends, because reading a task's state is somebody asking how an action went rather
 //! than an action.
 
-pub mod admin;
 pub mod binding;
 pub mod card;
 pub mod mcp;
 mod proxy;
-pub mod revocations;
 pub mod sse;
 
 use bytes::Bytes;
@@ -94,12 +92,6 @@ pub struct Settings {
     /// The facets the customer declared about their own arguments. Empty unless they
     /// declared some.
     pub selectors: Vec<recorder_core::selectors::Selector>,
-    /// The agents this gateway is refusing, and where that list is kept. Shared with the
-    /// switch interface, which is the only thing that changes it.
-    pub revocations: Arc<revocations::Revocations>,
-    /// The switch interface, where the operator has turned it on. Unset, this gateway
-    /// records and enforces rules but cannot be switched off from the outside.
-    pub admin: Option<admin::Admin>,
 }
 
 /// A finished observation on its way to the chain.
@@ -150,8 +142,6 @@ pub struct Counters {
     pub unreachable: AtomicU64,
     /// Requests refused because recording had stopped.
     pub refused_not_recording: AtomicU64,
-    /// Calls refused because the agent making them has been switched off.
-    pub refused_revoked: AtomicU64,
 }
 
 /// Run until the process is asked to stop. Returns what went past.
