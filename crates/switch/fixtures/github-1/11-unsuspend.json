@@ -1,0 +1,32 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "github/1",
+  "case": "unsuspend",
+  "note": "The restore path, as its own step in a restore plan. Suspend and unsuspend are the same path with a different method, so only a recording of the method catches a connector that restored access when it was asked to withdraw it.",
+  "request": {
+    "action": "unsuspend_installation",
+    "stage": 4,
+    "estate": "github",
+    "estate_instance": "acme-org",
+    "params": {
+      "installation_id": "72431905"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "DELETE",
+        "path": "/app/installations/72431905/suspended",
+        "credential": "app"
+      },
+      "respond": {
+        "status": 204
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "204"
+  }
+}

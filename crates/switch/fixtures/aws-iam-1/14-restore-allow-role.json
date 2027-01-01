@@ -1,0 +1,37 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "restore_allow_role",
+  "note": "Removing the unconditional deny is how access comes back. Recorded as a step of its own because the deny on sessions issued before the cutoff is deliberately left in place when this one is lifted.",
+  "request": {
+    "action": "allow_role",
+    "stage": 3,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "role_name": "acme-refund-bot"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "DeleteRolePolicy",
+          "RoleName": "acme-refund-bot",
+          "PolicyName": "ProvaneoOffSwitchDenyAll"
+        }
+      },
+      "respond": {
+        "status": 200,
+        "body": {}
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "200"
+  }
+}

@@ -5,6 +5,8 @@
 //! through unchanged, and writes down what it saw. If the recorder dies, the traffic
 //! does not: the proxy is a copy, not a decision.
 
+mod switch;
+
 use clap::{Parser, Subcommand};
 use recorder_core::adapters::mcp;
 use recorder_core::capture::{Deployment, Entry};
@@ -115,12 +117,36 @@ enum Command {
         /// server has no card and none is looked for after the first answer.
         #[arg(long, default_value_t = 300)]
         card_refresh_secs: u64,
+        /// Where the switch interface listens, such as `127.0.0.1:8099`. This is the
+        /// address your revocation executor is pointed at, and it must not be reachable
+        /// by the agents this gateway forwards for. Unset, this gateway records and
+        /// enforces your rules but cannot be switched off from the outside.
+        #[arg(long)]
+        switch_listen: Option<String>,
+        /// A file holding the token the switch interface requires. A file rather than an
+        /// argument, so the token is not in the process list.
+        #[arg(long)]
+        switch_token_file: Option<PathBuf>,
+        /// Where the list of switched-off agents is kept. It is written before the
+        /// switch answers, so a gateway that restarts comes back still refusing them.
+        /// Defaults to `revocations.json` beside the spool.
+        #[arg(long)]
+        switch_list: Option<PathBuf>,
         /// Print the receipts that would be written and write nothing.
         #[arg(long)]
         dry_run: bool,
         /// Say nothing for each receipt. A long-running gateway should use this.
         #[arg(long)]
         quiet: bool,
+    },
+    /// Withdraw an agent's access across the systems you have connected, or put it back.
+    ///
+    /// Needs a `[switch]` section in your configuration: the control plane, the trust
+    /// root a plan is checked against, and one estate per connected system with the
+    /// credential that system needs. Those credentials stay on this machine.
+    Switch {
+        #[command(subcommand)]
+        what: SwitchCommand,
     },
     /// Record a captured session: traffic another tool observed, one exchange a line.
     Replay {
@@ -515,6 +541,95 @@ fn run() -> Result<(), String> {
             capture,
             dry_run,
         } => replay(Config::load(&config)?, &capture, dry_run),
+        Command::Switch { what } => {
+            if let SwitchCommand::Systems { json } = what {
+                return switch::systems(json);
+            }
+            if let SwitchCommand::Config { json } = what {
+                return switch::config_block(json);
+            }
+            let (config, args, run) = match what {
+                SwitchCommand::Off {
+                    config,
+                    target,
+                    reason,
+                } => (
+                    config,
+                    switch::Args {
+                        target: Some(target),
+                        reason: Some(reason),
+                        plan: None,
+                        confirm: None,
+                    },
+                    switch::off as fn(Config, switch::Args) -> Result<(), String>,
+                ),
+                SwitchCommand::On {
+                    config,
+                    target,
+                    reason,
+                } => (
+                    config,
+                    switch::Args {
+                        target: Some(target),
+                        reason: Some(reason),
+                        plan: None,
+                        confirm: None,
+                    },
+                    switch::on as fn(Config, switch::Args) -> Result<(), String>,
+                ),
+                SwitchCommand::Run {
+                    config,
+                    plan,
+                    confirm,
+                } => (
+                    config,
+                    switch::Args {
+                        target: None,
+                        reason: None,
+                        plan: Some(plan),
+                        confirm: Some(confirm),
+                    },
+                    switch::run as fn(Config, switch::Args) -> Result<(), String>,
+                ),
+                SwitchCommand::Follow { config, once } => (
+                    config,
+                    switch::Args {
+                        target: None,
+                        reason: None,
+                        plan: None,
+                        // `once` travels in `confirm` rather than in a field of its own:
+                        // it exists so a test and a first run can see one pass of the
+                        // loop, and a flag on Args would read as a guardrail.
+                        confirm: once.then(|| "once".to_string()),
+                    },
+                    switch::follow as fn(Config, switch::Args) -> Result<(), String>,
+                ),
+                SwitchCommand::Show { config, plan } => (
+                    config,
+                    switch::Args {
+                        target: None,
+                        reason: None,
+                        plan: Some(plan),
+                        confirm: None,
+                    },
+                    switch::show as fn(Config, switch::Args) -> Result<(), String>,
+                ),
+                SwitchCommand::Stop { config, plan } => (
+                    config,
+                    switch::Args {
+                        target: None,
+                        reason: None,
+                        plan: Some(plan),
+                        confirm: None,
+                    },
+                    switch::stop as fn(Config, switch::Args) -> Result<(), String>,
+                ),
+                // Answered above, before a configuration is loaded: what this build can
+                // reach does not depend on one.
+                SwitchCommand::Systems { .. } | SwitchCommand::Config { .. } => unreachable!(),
+            };
+            run(Config::load(&config)?, args)
+        }
         Command::Gateway {
             config,
             listen,
@@ -525,6 +640,9 @@ fn run() -> Result<(), String> {
             max_body_bytes,
             timeout_ms,
             card_refresh_secs,
+            switch_listen,
+            switch_token_file,
+            switch_list,
             dry_run,
             quiet,
         } => gateway(
@@ -538,6 +656,9 @@ fn run() -> Result<(), String> {
                 max_body_bytes,
                 timeout_ms,
                 card_refresh_secs,
+                switch_listen,
+                switch_token_file,
+                switch_list,
                 dry_run,
                 quiet,
             },
@@ -2228,6 +2349,9 @@ struct GatewayArgs {
     max_body_bytes: usize,
     timeout_ms: u64,
     card_refresh_secs: u64,
+    switch_listen: Option<String>,
+    switch_token_file: Option<PathBuf>,
+    switch_list: Option<PathBuf>,
     dry_run: bool,
     quiet: bool,
 }
@@ -2423,6 +2547,24 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
         watching: Arc::clone(&watching),
     });
 
+    let switch_list = args
+        .switch_list
+        .clone()
+        .unwrap_or_else(|| switch_list_beside(&config.spool.path));
+    let revocations = Arc::new(recorder_gateway::revocations::Revocations::open(
+        &switch_list,
+    )?);
+    let already = revocations.revoked_agents();
+    if !already.is_empty() {
+        eprintln!(
+            "provaneo-recorder: {} agent{} switched off at this gateway from an earlier run: {}",
+            already.len(),
+            plural(already.len() as u64),
+            already.join(", ")
+        );
+    }
+    let admin = switch_interface(&args, &switch_list)?;
+
     let settings = recorder_gateway::Settings {
         listen,
         upstream,
@@ -2438,6 +2580,8 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
         upstream_timeout_ms: args.timeout_ms,
         card_refresh_secs: args.card_refresh_secs,
         selectors: config.selectors()?,
+        revocations,
+        admin,
     };
 
     let counters = recorder_gateway::serve(settings, Arc::clone(&hooks))?;
@@ -2494,4 +2638,151 @@ fn gateway(config: Config, args: GatewayArgs) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Where the list of switched-off agents lives when the operator did not say.
+///
+/// Beside the spool, because the spool is the one directory a gateway already has to be
+/// able to write, and a switch whose list cannot be written is a switch that forgets.
+fn switch_list_beside(spool: &std::path::Path) -> PathBuf {
+    spool
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join("revocations.json")
+}
+
+/// Reads what the operator asked for, and refuses the halves of an answer.
+///
+/// A switch interface with no token would let anything that can reach the port switch an
+/// agent off, so the token is required rather than optional, and a token with nowhere to
+/// listen is a configuration somebody has half finished.
+fn switch_interface(
+    args: &GatewayArgs,
+    list: &std::path::Path,
+) -> Result<Option<recorder_gateway::admin::Admin>, String> {
+    match (&args.switch_listen, &args.switch_token_file) {
+        (None, None) => Ok(None),
+        (Some(_), None) => Err(
+            "--switch-listen needs --switch-token-file. A switch interface \
+                                with no token would let anything that can reach the port switch \
+                                an agent off."
+                .into(),
+        ),
+        (None, Some(_)) => Err("--switch-token-file without --switch-listen does nothing, \
+                                because the switch interface is not listening."
+            .into()),
+        (Some(listen), Some(file)) => {
+            let token = std::fs::read_to_string(file)
+                .map_err(|e| format!("{}: {e}", file.display()))?
+                .trim()
+                .to_string();
+            if token.len() < 32 {
+                return Err(format!(
+                    "{} holds {} characters. The switch interface token is at least 32, because \
+                     it is the only thing between a port and every agent this gateway forwards \
+                     for.",
+                    file.display(),
+                    token.len()
+                ));
+            }
+            let listen: std::net::SocketAddr = listen
+                .parse()
+                .map_err(|e| format!("--switch-listen {listen}: {e}"))?;
+            eprintln!(
+                "provaneo-recorder: the switch interface will listen on http://{listen} and keep \
+                 its list in {}.",
+                list.display()
+            );
+            Ok(Some(recorder_gateway::admin::Admin { listen, token }))
+        }
+    }
+}
+
+/// The five things an operator does with the switch. Separate verbs rather than flags,
+/// because `--execute` on a preview is one keystroke away from the thing it prevents.
+#[derive(Subcommand)]
+enum SwitchCommand {
+    /// Show what switching this agent off would do, and run nothing.
+    Off {
+        /// The configuration, which names where plans come from and which systems this
+        /// runner holds credentials for.
+        #[arg(long, default_value = "recorder.toml")]
+        config: PathBuf,
+        /// The agent, by the identifier your receipts name it with.
+        #[arg(long)]
+        target: String,
+        /// Why. Required, free text, and kept in the receipt.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Show what putting this agent's access back would do, and run nothing.
+    On {
+        /// The configuration, which names where plans come from and which systems this
+        /// runner holds credentials for.
+        #[arg(long, default_value = "recorder.toml")]
+        config: PathBuf,
+        #[arg(long)]
+        target: String,
+        #[arg(long)]
+        reason: String,
+    },
+    /// Carry out a preview. Needs the target's name typed out.
+    Run {
+        /// The configuration, which names where plans come from and which systems this
+        /// runner holds credentials for.
+        #[arg(long, default_value = "recorder.toml")]
+        config: PathBuf,
+        /// The preview's identifier, as `switch off` printed it.
+        #[arg(long)]
+        plan: String,
+        /// The target's name, typed out. Nothing runs without it.
+        #[arg(long)]
+        confirm: String,
+    },
+    /// Wait for plans somebody promoted, and carry them out.
+    ///
+    /// It decides nothing: the key it presents can read a plan and report a step, and
+    /// cannot request, compile, sign or promote one.
+    Follow {
+        /// The configuration, which names where plans come from and which systems this
+        /// runner holds credentials for.
+        #[arg(long, default_value = "recorder.toml")]
+        config: PathBuf,
+        /// Ask once and stop, rather than waiting. For a first run, when the question is
+        /// whether this machine can reach the control plane at all.
+        #[arg(long)]
+        once: bool,
+    },
+    /// What a run did, step by step.
+    Show {
+        /// The configuration, which names where plans come from and which systems this
+        /// runner holds credentials for.
+        #[arg(long, default_value = "recorder.toml")]
+        config: PathBuf,
+        #[arg(long)]
+        plan: String,
+    },
+    /// Print the `[switch]` block a runner needs, from the type that reads it.
+    Config {
+        /// Print it with the version that printed it, the sentence that goes with it and
+        /// the parts to check a rendering against, which is what a site publishes.
+        #[arg(long)]
+        json: bool,
+    },
+    /// What this build can reach in each connected system, and what it cannot.
+    Systems {
+        /// Print the capability documents themselves, which is what the hosted service
+        /// and the website read.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop the stages that have not begun. Nothing already done is put back.
+    Stop {
+        /// The configuration, which names where plans come from and which systems this
+        /// runner holds credentials for.
+        #[arg(long, default_value = "recorder.toml")]
+        config: PathBuf,
+        #[arg(long)]
+        plan: String,
+    },
 }

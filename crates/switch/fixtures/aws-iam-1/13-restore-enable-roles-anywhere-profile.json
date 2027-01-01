@@ -1,0 +1,32 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "restore_enable_roles_anywhere_profile",
+  "note": "The restore side of the Roles Anywhere lever, run forward by a restore plan. It lets the profile hand out credentials again for every workload that uses it, which is why it is a step somebody triggers and not something the executor does on its own.",
+  "request": {
+    "action": "enable_roles_anywhere_profile",
+    "stage": 1,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "profile_id": "1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/rolesanywhere/profile/1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718/enable"
+      },
+      "respond": {
+        "status": 200,
+        "body": {}
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "200"
+  }
+}

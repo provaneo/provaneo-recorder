@@ -1,0 +1,44 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "no_room_for_the_session_deny",
+  "note": "The same full role, but the step is the session deny rather than the unconditional one. There is no managed policy that denies only sessions issued before a moment, so there is nothing to fall back to and the step fails as a conflict. The fallback exists for the step that switches the agent off and for nothing else.",
+  "request": {
+    "action": "deny_sessions_before",
+    "stage": 3,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "role_name": "acme-refund-bot",
+      "issued_before": "2026-12-25T06:11:04Z"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "PutRolePolicy",
+          "RoleName": "acme-refund-bot",
+          "PolicyName": "ProvaneoOffSwitchDenySessionsBefore",
+          "PolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ProvaneoOffSwitchDenySessionsBefore\",\"Effect\":\"Deny\",\"Action\":[\"*\"],\"Resource\":[\"*\"],\"Condition\":{\"DateLessThan\":{\"aws:TokenIssueTime\":\"2026-12-25T06:11:04Z\"}}}]}"
+        }
+      },
+      "respond": {
+        "status": 409,
+        "body": {
+          "Error": {
+            "Code": "LimitExceeded",
+            "Message": "Maximum policy size of 10240 bytes exceeded for role"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "conflict",
+    "code": "409"
+  }
+}

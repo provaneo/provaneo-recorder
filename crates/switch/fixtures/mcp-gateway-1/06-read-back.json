@@ -1,0 +1,36 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "mcp-gateway/1",
+  "case": "read_back",
+  "note": "Stage five. The gateway is read back and reports the registration revoked, which is the one answer that means the access is actually gone from this estate.",
+  "request": {
+    "action": "disable_registration",
+    "stage": 4,
+    "estate": "mcp-gateway",
+    "estate_instance": "gw-prod-1",
+    "params": {
+      "agent_id": "spiffe://acme.example/ns/prod/agent/refund-bot"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "GET",
+        "path": "/admin/v1/agents/spiffe://acme.example/ns/prod/agent/refund-bot/registration"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "revoked": true,
+          "agent_id": "spiffe://acme.example/ns/prod/agent/refund-bot"
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "confirmed_absent",
+    "observed": {
+      "registration": "revoked"
+    }
+  }
+}

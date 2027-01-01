@@ -1,0 +1,46 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "read_back",
+  "note": "Stage five. The key reads back inactive, which is an absence AWS really does publish, unlike the effect of a deny policy.",
+  "request": {
+    "action": "deactivate_access_key",
+    "stage": 1,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "user_name": "acme-refund-bot-key-holder",
+      "access_key_id": "AKIAIOSFODNN7EXAMPLE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "ListAccessKeys",
+          "UserName": "acme-refund-bot-key-holder"
+        }
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "AccessKeyMetadata": [
+            {
+              "AccessKeyId": "AKIAIOSFODNN7EXAMPLE",
+              "UserName": "acme-refund-bot-key-holder",
+              "Status": "Inactive"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "confirmed_absent",
+    "observed": {
+      "status": "Inactive"
+    }
+  }
+}

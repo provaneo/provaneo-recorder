@@ -1,0 +1,38 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "read_back_profile_still_enabled",
+  "note": "The Roles Anywhere profile is still handing out credentials. Recorded so that the still-present answer is proved for this lever and not only for the access key.",
+  "request": {
+    "action": "disable_roles_anywhere_profile",
+    "stage": 1,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "profile_id": "1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "GET",
+        "path": "/rolesanywhere/profile/1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "profile": {
+            "profileId": "1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718",
+            "enabled": true
+          }
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "still_present",
+    "observed": {
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "clear_app_resolution_no_resolution_found",
+  "note": "There was no restriction to lift. Nothing was changed, so the step is skipped with target_absent rather than reported as an undo that happened.",
+  "request": {
+    "action": "clear_app_resolution",
+    "stage": 1,
+    "estate": "slack",
+    "estate_instance": "acme-org",
+    "params": {
+      "app_id": "A0123ABCDE",
+      "team_id": "T0123ABCDE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/admin.apps.clearResolution",
+        "body": {
+          "app_id": "A0123ABCDE",
+          "team_id": "T0123ABCDE"
+        },
+        "credential": "admin"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "ok": false,
+          "error": "no_resolution_found"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "skipped",
+    "reason": "target_absent",
+    "code": "no_resolution_found"
+  }
+}

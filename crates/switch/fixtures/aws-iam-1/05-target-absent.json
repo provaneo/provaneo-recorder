@@ -1,0 +1,44 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "aws-iam/1",
+  "case": "target_absent",
+  "note": "The account does not hold this access key, so there is nothing to switch off. A skip, and the plan records that nothing was there.",
+  "request": {
+    "action": "deactivate_access_key",
+    "stage": 1,
+    "estate": "aws-iam",
+    "estate_instance": "111122223333",
+    "params": {
+      "user_name": "acme-refund-bot-key-holder",
+      "access_key_id": "AKIAIOSFODNN7EXAMPLE"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/iam/",
+        "body": {
+          "Action": "UpdateAccessKey",
+          "UserName": "acme-refund-bot-key-holder",
+          "AccessKeyId": "AKIAIOSFODNN7EXAMPLE",
+          "Status": "Inactive"
+        }
+      },
+      "respond": {
+        "status": 404,
+        "body": {
+          "Error": {
+            "Code": "NoSuchEntity",
+            "Message": "The access key with id AKIAIOSFODNN7EXAMPLE cannot be found"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "skipped",
+    "reason": "target_absent",
+    "code": "404"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "github/1",
+  "case": "permission_denied",
+  "note": "The app's own key was accepted and the act was refused. A configuration fault for an operator to fix, and not an outage. Nothing in the answer names a rate limit, so it stays a permission fault.",
+  "request": {
+    "action": "suspend_installation",
+    "stage": 4,
+    "estate": "github",
+    "estate_instance": "acme-org",
+    "params": {
+      "installation_id": "72431905"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "PUT",
+        "path": "/app/installations/72431905/suspended",
+        "credential": "app"
+      },
+      "respond": {
+        "status": 403,
+        "body": {
+          "message": "Resource not accessible by integration"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "failed",
+    "reason": "not_permitted",
+    "code": "403"
+  }
+}

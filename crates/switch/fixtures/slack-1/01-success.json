@@ -1,0 +1,34 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "slack/1",
+  "case": "success",
+  "note": "Slack answers ok with revoked true. The only shape in which this connector reports a token withdrawal, because ok alone is not an effect.",
+  "request": {
+    "action": "revoke_bot_token",
+    "stage": 4,
+    "estate": "slack",
+    "estate_instance": "acme-workspace",
+    "params": {}
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "POST",
+        "path": "/api/auth.revoke",
+        "credential": "bot"
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "revoked": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "state": "succeeded",
+    "reason": null,
+    "code": "ok"
+  }
+}

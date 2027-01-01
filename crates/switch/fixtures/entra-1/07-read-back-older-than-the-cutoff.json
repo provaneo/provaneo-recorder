@@ -1,0 +1,40 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "entra/1",
+  "case": "read_back_still_present",
+  "note": "The timestamp is older than the cutoff, so this read is of a revocation that happened before this plan and not of this one. Reported as still present, because the alternative is to count somebody else's work as ours.",
+  "request": {
+    "action": "revoke_user_sessions",
+    "stage": 2,
+    "estate": "entra",
+    "estate_instance": "acme-tenant",
+    "params": {
+      "user_id": "3a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+      "session_cutoff": "2026-12-25T06:11:04.118Z"
+    }
+  },
+  "exchanges": [
+    {
+      "expect": {
+        "method": "GET",
+        "path": "/users/3a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+        "query": {
+          "$select": "id,signInSessionsValidFromDateTime"
+        }
+      },
+      "respond": {
+        "status": 200,
+        "body": {
+          "id": "3a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+          "signInSessionsValidFromDateTime": "2026-11-02T10:00:00Z"
+        }
+      }
+    }
+  ],
+  "expect_probe": {
+    "state": "still_present",
+    "observed": {
+      "sign_in_sessions_valid_from": "2026-11-02T10:00:00Z"
+    }
+  }
+}

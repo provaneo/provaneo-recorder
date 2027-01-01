@@ -1,0 +1,20 @@
+{
+  "schema": "connector-fixture/v1",
+  "connector": "github/1",
+  "case": "probe_not_supported",
+  "note": "GitHub offers no read-back for a revoked token, and the action declares no probe. The answer is not_supported, with no call made, rather than an unavailable that an operator might read as a read that was attempted.",
+  "request": {
+    "action": "revoke_installation_tokens",
+    "stage": 4,
+    "estate": "github",
+    "estate_instance": "acme-org",
+    "params": {
+      "installation_id": "72431905"
+    }
+  },
+  "exchanges": [],
+  "expect_probe": {
+    "state": "not_supported",
+    "observed": {}
+  }
+}
