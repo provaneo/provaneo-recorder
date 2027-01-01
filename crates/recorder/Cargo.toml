@@ -18,7 +18,6 @@ recorder-ship = { path = "../ship" }
 recorder-anchor = { path = "../anchor" }
 recorder-gateway = { path = "../gateway" }
 recorder-telemetry = { path = "../telemetry" }
-recorder-switch = { path = "../switch" }
 hyper = { version = "1", default-features = false }
 receipt-core.workspace = true
 serde.workspace = true
