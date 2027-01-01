@@ -23,6 +23,7 @@ as a service from another directory.
 | `shape` | `tap`, `sidecar`, `gateway` | All three are built. `sidecar` runs the gateway in front of a single agent. The shape is configuration, not a separate build. |
 | `fail_mode` | `fail_open`, `fail_closed` | **No default.** What happens when policy cannot be evaluated at all. `fail_closed` needs a shape that can refuse (gateway or sidecar) and `policy.mode = "enforced"` with a bundle; it is refused with either missing, because nothing is refused in observed mode and a tap can never refuse an action. It covers a call whose body was too large to read, as well as rules that could not be evaluated. It changes nothing else: receipt writing is asynchronous in every shape. |
 | `estate` | any string | The system the actions land in. It is the join key when actions are grouped by the system they landed in, and every receipt carries it, so it is worth agreeing on the name once. |
+| `owner` | any string | Optional. Who is answerable for this agent, as your organisation names them. Copied verbatim into every receipt this recorder writes and signed with it, and checked by nothing, so it says who was declared responsible rather than who approved an action, knew of it, or could have stopped it. An empty value or one carrying a control character is refused at load rather than recorded. Leave it out and no receipt carries an owner, which is itself a finding rather than a blank to be filled in later. |
 
 ## `[tenant]`
 
@@ -113,6 +114,13 @@ One exception, and it only applies to `replay`. A capture file that carries its 
 principal keeps it, because a capture records what was true where it was taken rather than
 where it is replayed. The configured principal fills the gap only where the capture names
 nobody.
+
+`owner` follows the same rule one step further, and the difference is deliberate. A
+capture that names an owner keeps it. A capture that names none gets none: the configured
+owner is **not** used to fill that gap, because a capture is somebody else's traffic and an
+owner read from this machine's file would be a claim about their agent, signed with your
+key. An absent owner on a replayed receipt means nobody declared one, and that is readable
+as what it is.
 
 On privacy: `subject` is recorded verbatim in every receipt, so a username or a staff number
 is a better thing to put there than an email address, and `init` says so if what you pass

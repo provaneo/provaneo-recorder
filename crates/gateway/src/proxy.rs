@@ -527,6 +527,8 @@ fn unread(
                 "code": "forwarded_body_above_cap",
             })
         },
+        replayed: false,
+        owner: None,
     };
 
     let (bundle_id, bundle_digest, bundle_version) = state

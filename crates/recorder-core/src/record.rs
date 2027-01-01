@@ -16,6 +16,11 @@ pub struct Observed {
     pub agent: Value,
     pub invocation: Value,
     pub outcome: Value,
+    /// True when this observation came from a capture rather than from traffic this
+    /// recorder was in the path of. It decides whose owner the receipt may carry.
+    pub replayed: bool,
+    /// The owner a capture carried, on a replay. Never the local configuration's.
+    pub owner: Option<Value>,
 }
 
 /// A decision, as the policy engine handed it over. The engine lives in its own crate,
@@ -38,6 +43,7 @@ pub struct Decision {
 pub struct Recorder {
     tenant_id: String,
     estate: String,
+    owner: Option<String>,
     policy_mode: PolicyMode,
     fail_mode: FailMode,
     bundle: Option<(String, String)>,
@@ -48,6 +54,7 @@ impl Recorder {
         Self {
             tenant_id: config.tenant.id.clone(),
             estate: config.recorder.estate.clone(),
+            owner: config.recorder.owner.clone(),
             policy_mode: config.policy.mode,
             fail_mode: config.fail_mode(),
             bundle: None,
@@ -79,6 +86,19 @@ impl Recorder {
         out.insert("policy".into(), self.policy(decision));
         out.insert("outcome".into(), observed.outcome.clone());
         out.insert("estate".into(), json!(self.estate));
+        // Who is answerable for the agent, where anybody has said. On live traffic that
+        // is this machine's configuration. ON A REPLAY IT IS THE CAPTURE'S OWN, OR
+        // NOTHING: a capture is somebody else's traffic, and an owner read from the file
+        // on this machine would be a claim about their agent, signed by us. An absent
+        // member is honest and a reader can see that nothing was declared.
+        let owner = if observed.replayed {
+            observed.owner.clone()
+        } else {
+            self.owner.as_ref().map(|owner| json!(owner))
+        };
+        if let Some(owner) = owner {
+            out.insert("owner".into(), owner);
+        }
         Value::Object(out)
     }
 

@@ -70,6 +70,8 @@ pub fn observe(context: &Context, pair: &Pair<'_>) -> Result<Observed, String> {
         agent: agent(context),
         invocation: invocation(context, &params),
         outcome: outcome(pair),
+        replayed: false,
+        owner: None,
     })
 }
 

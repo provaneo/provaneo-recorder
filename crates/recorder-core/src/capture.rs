@@ -48,6 +48,21 @@ impl Entry {
     }
 
     pub fn observe(&self, deployment: &Deployment<'_>) -> Result<Observed, String> {
+        let mut observed = self.observe_protocol(deployment)?;
+        // A capture is somebody else's traffic. Its own owner travels with it; the owner
+        // in the configuration where the replay runs does not, because that would be a
+        // claim about their agent signed by this key. Absent says nothing was declared,
+        // which is the truth and is readable as such.
+        observed.replayed = true;
+        observed.owner = self
+            .context
+            .get("owner")
+            .filter(|owner| !owner.is_null())
+            .cloned();
+        Ok(observed)
+    }
+
+    fn observe_protocol(&self, deployment: &Deployment<'_>) -> Result<Observed, String> {
         let principal = match self.context.get("principal") {
             Some(principal) if !principal.is_null() => principal.clone(),
             _ => deployment.principal.clone(),

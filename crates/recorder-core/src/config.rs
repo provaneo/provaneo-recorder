@@ -307,6 +307,13 @@ pub struct RecorderSection {
     /// The system the action lands in. The join key when actions are grouped by the
     /// system they landed in.
     pub estate: String,
+    /// Who is answerable for this agent: a team, a person or a staff number, as this
+    /// organisation names them. It is copied into every receipt this recorder writes and
+    /// signed with it, and nothing anywhere checks it: it says who was declared
+    /// responsible, never who approved an action or knew of it. Left out, no receipt
+    /// carries an owner, which is itself a finding rather than a gap to fill in later.
+    #[serde(default)]
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -676,6 +683,17 @@ impl Config {
         }
         if self.spool.overflow.is_none() {
             return Err(Missing::Overflow.to_string());
+        }
+        // Refused rather than trimmed away or escaped, on the same grounds as `--for`:
+        // the value is copied verbatim into every receipt, where a blank or a control
+        // character is unreadable and nobody would know which of the two it had been.
+        if let Some(owner) = &self.recorder.owner {
+            if owner.trim().is_empty() || owner.chars().any(char::is_control) {
+                return Err(
+                    "recorder.owner is set to an empty value or one carrying a control                      character. It is recorded verbatim in every receipt, so write who is                      answerable for this agent, or leave the key out and record nobody."
+                        .into(),
+                );
+            }
         }
         if self.policy.mode == PolicyMode::Enforced && self.policy.bundle.is_none() {
             return Err(
@@ -1419,6 +1437,32 @@ key_file = "{}"
         let text = MINIMAL.replace("fail_mode = \"fail_open\"", "fail_mode = \"fail_closed\"");
         let err = Config::parse(&text).unwrap_err();
         assert!(err.contains("can never refuse an action"), "{err}");
+    }
+
+    #[test]
+    fn an_owner_is_optional_and_recorded_as_written() {
+        let c = Config::parse(MINIMAL).expect("valid");
+        assert!(c.recorder.owner.is_none(), "no owner is the default");
+        let text = MINIMAL.replace(
+            "estate = \"mcp-dev\"",
+            "estate = \"mcp-dev\"\nowner = \"platform-team\"",
+        );
+        let c = Config::parse(&text).expect("valid");
+        assert_eq!(c.recorder.owner.as_deref(), Some("platform-team"));
+    }
+
+    #[test]
+    fn an_empty_or_unreadable_owner_is_refused_rather_than_recorded() {
+        // It goes verbatim into every receipt, where a blank and a control character are
+        // indistinguishable from each other and from a bug.
+        for value in ["", "   ", "platform\tteam"] {
+            let text = MINIMAL.replace(
+                "estate = \"mcp-dev\"",
+                &format!("estate = \"mcp-dev\"\nowner = \"{value}\""),
+            );
+            let err = Config::parse(&text).unwrap_err();
+            assert!(err.contains("recorder.owner"), "{value:?}: {err}");
+        }
     }
 
     #[test]

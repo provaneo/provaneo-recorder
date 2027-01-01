@@ -82,6 +82,8 @@ pub fn observe(context: &Context, pair: &Pair<'_>) -> Result<Observed, String> {
         agent: agent(context),
         invocation: invocation(context, &message),
         outcome: outcome(pair),
+        replayed: false,
+        owner: None,
     };
     if let Some(response) = pair.response {
         note_answered_ids(&mut observed, response);

@@ -1240,6 +1240,10 @@ fn init(args: InitArgs) -> Result<(), String> {
 # {shape_note}
 shape = "{shape}"
 estate = "{estate}"
+# Who is answerable for this agent, as your organisation names them. Copied verbatim into
+# every receipt and checked by nothing: it says who was declared responsible, never who
+# approved an action. Left out, no receipt carries an owner.
+# owner = "platform-team"
 # Chosen by you with --fail-mode. There is no default for this anywhere.
 fail_mode = "{fail_mode}"
 {principal_block}
@@ -1778,6 +1782,8 @@ fn configuration_receipt(
         }),
         invocation: json!({ "trigger": "startup" }),
         outcome: json!({ "status": "succeeded" }),
+        replayed: false,
+        owner: None,
     };
     // The recorder's own startup is not traffic the customer wrote rules about, and
     // running their rules over it would put words in their mouth.

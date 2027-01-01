@@ -47,6 +47,9 @@ pub fn print(receipt: &Value, report: Option<&verify::Report>) {
 
     para(&what_happened(receipt));
     para(&who_asked(receipt));
+    if let Some(sentence) = owner(receipt) {
+        para(&sentence);
+    }
     para(&rules(receipt));
 
     if let Some(sentence) = delegation(receipt) {
@@ -401,6 +404,21 @@ fn who_asked(receipt: &Value) -> String {
               receipt states plainly rather than filling in a name that was never given."
             .to_string(),
     }
+}
+
+/// Who was declared answerable for the agent, where anybody said.
+///
+/// It is written in the recorder's own configuration and copied into the receipt, so it
+/// carries exactly the weight of the person who wrote that file, which is the same weight
+/// the declared principal carries and no more. An absent owner is said plainly rather than
+/// left for the reader to notice, because "nobody was named" is itself worth reading.
+fn owner(receipt: &Value) -> Option<String> {
+    let owner = receipt.get("owner").and_then(Value::as_str)?;
+    Some(format!(
+        "{owner} was named as answerable for this agent. That name was written in the \
+         recorder's own setup and copied into the receipt: it says who was declared \
+         responsible, not who approved this action, knew of it, or could have stopped it."
+    ))
 }
 
 fn rules(receipt: &Value) -> String {
