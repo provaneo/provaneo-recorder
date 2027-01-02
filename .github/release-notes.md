@@ -16,7 +16,7 @@ provaneo-recorder verify
 
 Or `provaneo-recorder read` in place of the last one, for the same receipt in sentences.
 
-`init` sets the folder up and asks for the two choices that have no default anywhere in this product. `tap` starts your tool server itself and passes every message through unchanged, so your application does not change. `verify` is built from the published reader, so the answer you get is the answer anybody else gets; this release was built against the reader's v0.1.16. The README walks the whole thing with real output.
+`init` sets the folder up and asks for the two choices that have no default anywhere in this product. `tap` starts your tool server itself and passes every message through unchanged, so your application does not change. `verify` is built from the published reader, so the answer you get is the answer anybody else gets; this release was built against the reader's v0.1.17. The README walks the whole thing with real output.
 
 ## The files in this release
 
@@ -34,7 +34,12 @@ Or `provaneo-recorder read` in place of the last one, for the same receipt in se
 
 There is no Mac archive in this release. On a Mac, build from source: two clones and a build, because the record format is a path dependency on a sibling checkout.
 
-## What is new in 0.1.17
+## What is new in 0.1.18
+
+**Nothing was published as 0.1.17.** That release was built and its Windows halves failed, so the run stopped before it wrote anything: there is no 0.1.17 download, no 0.1.17 package, and the tag is left where it is rather than moved onto working code, because a tag that names bytes nobody can download is a fact about what happened. The cause was this repository's own notices script reading `cargo metadata` with the platform's default code page instead of UTF-8, which only ever went wrong on Windows and had never run there: it was checked on Linux alone. It now runs on Windows on every change, and was watched failing on the old script before it was relied on. Everything 0.1.17 was going to carry is in this release.
+
+**`verify` and `read` are built from the checker released today.** This download's reader moves from 0.1.16 to 0.1.17, and that is not housekeeping: until 0.1.17 the checker could not read `receipts.jsonl`, the file this recorder writes, and pointing it at one answered `not valid JSON: trailing characters at line 2 column 1`. A file holding one receipt now reads either way round, and a file holding several is refused with the two commands that do work rather than with a parse error. The checker shipped as a separate download on the same day carries the same change, so the answer you get from this binary and the answer a stranger gets from theirs are still the same answer.
+
 
 **You no longer need an agent of your own to get to a real receipt.** The quickstart has always offered a tool server in the download, `examples/mcp-echo-server.mjs`, but a server answers nobody until a client speaks to it, so pointing the recorder at it wrote the configuration receipt and nothing else. The client that drives it is in the same folder and is now named in the steps: `node examples/session.mjs provaneo-recorder recorder.toml`. That runs one short session through the recorder in front of the echo server, initialise, list the tools, then three calls of which the tool refuses one and one names a tool that does not exist, and writes a receipt for each. `verify` and `read` then have something to read back. It also finds the echo server beside itself rather than in the directory you are standing in, so it runs from anywhere, which is what an installed package needs.
 

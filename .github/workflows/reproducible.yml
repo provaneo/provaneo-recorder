@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: provaneo/provaneo-receipt
-          ref: v0.1.16
+          ref: v0.1.17
           # The reader is a path dependency, so it sits beside the workspace wherever the
           # workspace was put.
           path: ${{ matrix.where }}/../provaneo-receipt
