@@ -940,11 +940,17 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
     let reader_behind = Arc::clone(&behind);
     let reader_stopped = Arc::clone(&stopped);
     let reader_watch = Arc::clone(&watching);
+    // Whether the server ever said one protocol message. A server that exits having said
+    // nothing is almost always a command that did not start, and the tap used to wait on
+    // a client that was never going to speak to it again.
+    let spoke = Arc::new(AtomicBool::new(false));
+    let reader_spoke = Arc::clone(&spoke);
     let reader = thread::spawn(move || {
         let mut out = std::io::stdout();
         for line in BufReader::new(from_child).lines() {
             let Ok(line) = line else { break };
             if let Ok(message) = serde_json::from_str::<Value>(&line) {
+                reader_spoke.store(true, Ordering::Relaxed);
                 let mut session = upstream_session.lock().expect("session lock");
                 session.learn(&message);
                 if let Some(id) = message.get("id") {
@@ -996,24 +1002,55 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
         }
     });
 
-    for line in BufReader::new(std::io::stdin()).lines() {
-        let Ok(line) = line else { break };
-        if let Ok(message) = serde_json::from_str::<Value>(&line) {
-            let mut session = session.lock().expect("session lock");
-            session.learn_request(&message);
-            session.note_request(&message, time::now_ms());
-        }
-        if writeln!(to_child, "{line}").is_err() || to_child.flush().is_err() {
-            break;
-        }
+    // Two ways a tap ends, and it used to notice only one. The client closing its end is
+    // the ordinary one. The other is the server exiting, and the pump below cannot see
+    // that: it blocks on a read from the client, which has no reason to close. A tap
+    // whose server had gone therefore sat there for ever, printing nothing, which is what
+    // a mistyped server command looked like. Whichever happens first now ends the run.
+    enum Ended {
+        Client,
+        Server(Option<std::process::ExitStatus>),
     }
+    let (ended_tx, ended_rx) = sync_channel::<Ended>(2);
 
-    // The client has gone. Close the server's input, let it finish, then account for
-    // every call that never came back: those are receipts with an unknown outcome, not
-    // receipts we decline to write.
-    drop(to_child);
+    let server_ended = ended_tx.clone();
+    let waiter = thread::spawn(move || {
+        let status = child.wait().ok();
+        let _ = server_ended.send(Ended::Server(status));
+    });
+
+    let pump_session = Arc::clone(&session);
+    thread::spawn(move || {
+        for line in BufReader::new(std::io::stdin()).lines() {
+            let Ok(line) = line else { break };
+            if let Ok(message) = serde_json::from_str::<Value>(&line) {
+                let mut session = pump_session.lock().expect("session lock");
+                session.learn_request(&message);
+                session.note_request(&message, time::now_ms());
+            }
+            if writeln!(to_child, "{line}").is_err() || to_child.flush().is_err() {
+                break;
+            }
+        }
+        // Closing the server's input is what lets it finish, so it happens here, on the
+        // way out of the pump, rather than after a join this thread may never reach.
+        drop(to_child);
+        let _ = ended_tx.send(Ended::Client);
+    });
+
+    // One of the two, then account for every call that never came back: those are receipts
+    // with an unknown outcome, not receipts we decline to write. The pump is left where it
+    // is in the server case, blocked on a client read; it owns nothing the shutdown needs,
+    // and the process is on its way out.
+    let ended = ended_rx.recv().unwrap_or(Ended::Client);
     let _ = reader.join();
-    let _ = child.wait();
+    let server_status = match ended {
+        Ended::Client => {
+            let _ = waiter.join();
+            None
+        }
+        Ended::Server(status) => status,
+    };
     unanswered(&session, &tx);
     drop(tx);
     let chain = writer.join().map_err(|_| "the writer thread failed")?;
@@ -1034,6 +1071,25 @@ fn tap(config: Config, dry_run: bool, quiet: bool, upstream: Vec<String>) -> Res
                  cannot show them."
             );
         }
+    }
+
+    // Said last, under whatever was written, because it is the reason a run that looks
+    // empty is empty. A warning and not an error: tapping a command that exits at once is
+    // a real thing to do, to write a configuration receipt and nothing else, and that is
+    // not a failure to report as one. What was a failure was saying nothing at all and
+    // waiting for a client that had no reason to speak again.
+    if !spoke.load(Ordering::Relaxed) && !dry_run {
+        let how = match server_status {
+            Some(status) => format!("{status}"),
+            None => "it is not known how".into(),
+        };
+        eprintln!(
+            "provaneo-recorder: the server said nothing before it ended ({how}), so nothing \
+             was recorded but the configuration. If you expected tool calls, `{}` is the \
+             command this ran: check it starts on its own, and that it speaks MCP over its \
+             standard input and output rather than printing to them.",
+            upstream.join(" ")
+        );
     }
     Ok(())
 }

@@ -1,7 +1,9 @@
 # Provaneo recorder
 
 A signed, checkable record of what your agent did, written as it happens.
-Free and open source, Apache-2.0. No account, no key from us, no network call.
+Free and open source, Apache-2.0. No account and no key from us: recording, checking and
+reading a receipt reach no network at all, and nothing leaves your machine unless you turn
+on shipping or anchoring yourself.
 
 An agent is a program you gave a job to, that uses tools on its own to get it done. A tool
 call is one thing the agent actually did with a tool: sent a message, moved a file, made a
@@ -71,15 +73,20 @@ tool server. Put the recorder in front of it, with your own command after the `-
 provaneo-recorder tap --config recorder.toml -- node server.mjs
 ```
 
-If you have no tool server of your own yet, this package carries one. After a global
-install:
+If you have no tool server of your own yet, this package carries one, and a client that
+drives it. You need both: the echo server is a server and answers nobody until a client
+speaks to it, so pointing the tap at it alone records the configuration receipt and nothing
+else. Run the client instead and it writes real receipts. After a global install:
 
 ```
-provaneo-recorder tap --config recorder.toml -- node "$(npm root -g)/provaneo-recorder/examples/mcp-echo-server.mjs"
+node "$(npm root -g)/provaneo-recorder/examples/session.mjs" provaneo-recorder recorder.toml
 ```
 
 After installing it into a project, the path is
-`node_modules/provaneo-recorder/examples/mcp-echo-server.mjs`.
+`node_modules/provaneo-recorder/examples/session.mjs`. Either way it runs a short session —
+initialise, list the tools, then three calls, one refused and one for a tool that does not
+exist — through the recorder in front of the echo server, and you can read the receipts
+back in step 4. It can be run from any directory: it finds the echo server beside itself.
 
 **3. Run your agent as you normally would.** Each recorded tool call prints one line.
 

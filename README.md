@@ -119,13 +119,31 @@ below.
 Which machines each route covers, and how each of the two is checked, is in note 1.
 
 **No tool server of your own? Use the one in the box.** Both routes carry a small echo
-server, `examples/mcp-echo-server.mjs`. From the archive it sits beside the binary you
-unpacked. From the package it sits inside the installed package, in the folder that
-`npm root -g` names. Wherever step 3 asks for your server command, give it
-`node examples/mcp-echo-server.mjs` instead, and you will have receipts to look at
-without touching anything you own. If you do have an agent that calls tools over
-[MCP](https://modelcontextprotocol.io), point the recorder at that agent's tool
-server and the five steps are the same.
+server, `examples/mcp-echo-server.mjs`, and a client that drives it,
+`examples/session.mjs`. From the archive they sit beside the binary you unpacked. From the
+package they sit inside the installed package, in the folder that `npm root -g` names.
+
+You need both, because the echo server is a server: it answers nobody until a client speaks
+to it. So with no agent of your own, replace steps 3 and 4 with this one command, which
+runs a short session — initialise, list the tools, then three calls, one refused and one
+for a tool that does not exist — through the recorder and writes receipts for them. Give it
+the path to wherever the examples landed:
+
+```
+node examples/session.mjs provaneo-recorder recorder.toml
+```
+
+```
+provaneo-recorder: configuration receipt 01MBAFTJE1A30W7T6DFFR5C00K at sequence 0
+provaneo-recorder: receipt 01MBAFTJESKH74KARWXSYZVCJ1 sequence 1 sha256:99f520b5…
+provaneo-recorder: receipt 01MBAFTJETFAFPRVVZYV5SXYYJ sequence 2 sha256:78e9bc13…
+provaneo-recorder: receipt 01MBAFTJEV2YRAK07E4ZYFPG2B sequence 3 sha256:07d457ed…
+provaneo-recorder: 4 receipts written, 0 dropped, head sha256:07d457ed…
+```
+
+Then go straight to step 5, which reads one of those back. If you do have an agent that
+calls tools over [MCP](https://modelcontextprotocol.io), skip all of that: point the
+recorder at that agent's tool server and the five steps are the same.
 
 **2. Set the folder up.**
 
@@ -158,7 +176,9 @@ tool server. Put the recorder in front of it, with your own command after the `-
 provaneo-recorder tap --config recorder.toml -- node server.mjs
 ```
 
-Using the echo server from step 1 instead:
+Using the echo server from step 1 instead. On its own this records only the configuration
+receipt, because nothing is calling the server; `examples/session.mjs` in step 1 is what
+gives it calls to record:
 
 ```
 provaneo-recorder tap --config recorder.toml -- node examples/mcp-echo-server.mjs
