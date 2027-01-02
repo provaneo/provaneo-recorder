@@ -126,17 +126,17 @@ that the person who presses the button has already read this page.
 ## Which credential each action uses
 
 This connector holds no credential at all. It names the one each call needs, and the half of the
-system that holds credentials supplies it. The names matter to whoever fills in
-`slack.settings.toml`, and they are the reason this connector does not ask every customer for an
-org administrator's token.
+system that holds credentials supplies it. The names matter to whoever fills in the `[slack]`
+section of the settings file, `examples/switch-connectors.example.toml`, and they are the reason
+this connector does not ask for an org administrator's token in order to revoke a bot token.
 
 | Credential | Used by | What it is |
 | --- | --- | --- |
-| `bot` | `revoke_bot_token`, and the `read_token` read-back | The agent app's own bot token. No scope is needed on it for either call. |
-| `admin` | `restrict_app_install`, `clear_app_resolution`, `admin_uninstall_app`, `reset_user_sessions`, and the restriction and session read-backs | An Enterprise Grid org administrator's user token. Leave it empty on any other plan. |
-| `app_client` | `uninstall_app` | The app's client identity: Slack requires the token, the client id and the client secret together for this one method. |
+| `bot` (`bot_token`) | `revoke_bot_token`, and the `read_token` read-back | The agent app's own bot token. No scope is needed on it for either call. |
+| `admin` (`admin_token`) | `restrict_app_install`, `clear_app_resolution`, `admin_uninstall_app`, `reset_user_sessions`, and the restriction and session read-backs | An Enterprise Grid org administrator's user token. Leave it out on any other plan. |
+| `app_client` (`client_id`, `client_secret`) | `uninstall_app` | The app's client identity: Slack requires the token, the client id and the client secret together for this one method. |
 
-A customer who wants only the token revocation and its read-back fills in `bot` and nothing else.
+Anyone who wants only the token revocation and its read-back fills in `bot_token` and nothing else.
 
 ## What a result here means
 

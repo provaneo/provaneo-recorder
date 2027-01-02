@@ -6,9 +6,10 @@ node_modules/
 /examples/switch-demo/recording/
 
 # Live-test credentials. The connector pages tell a reader to fill these in with a real
-# bot token, client secret or App private key, so they must never be stageable. The
-# tracked templates end in .template and the example ends in .example.toml, so neither
-# matches these.
+# bot token, client secret or App private key, so they must never be stageable. The one
+# tracked example ends in .example.toml, so it does not match these. Kept even though the
+# pages now put the filled file outside the tree: the pattern is what makes a reader who
+# improvises a path safe anyway.
 *.settings.toml
 switch-connectors.toml
 proof/

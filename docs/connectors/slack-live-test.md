@@ -46,16 +46,33 @@ back by hand.
 7. In Slack, invite the bot to both channels: in each channel type
    `/invite @switch-live-test` and send it.
 
-8. Copy `examples/slack.settings.toml.template` to `~/.provaneo/slack.settings.toml`, OUTSIDE
-   this repository, and fill in the token under `[credentials.bot]`. If you also want to
-   exercise step 11a, fill in all three values under `[credentials.app_client]`: the same
-   token, the client id and the client secret. Leave `[estate] api_base` and
-   `[credentials.admin]` empty. Keep it outside the tree so that git cannot stage it: this
-   file holds a live bot token and a client secret.
+8. Put the settings where the tests read them, OUTSIDE this repository:
+
+   ```
+   cp examples/switch-connectors.example.toml ~/.provaneo/switch-connectors.toml
+   chmod 600 ~/.provaneo/switch-connectors.toml
+   export PROVANEO_SWITCH_SETTINGS=~/.provaneo/switch-connectors.toml
+   ```
+
+   `PROVANEO_SWITCH_SETTINGS` is the only way in: with it unset, every step below prints that
+   it was skipped rather than failing, so a missing export reads as a test that did not run.
+
+   Edit `~/.provaneo/switch-connectors.toml` and fill in the `[slack]` section:
+
+   ```toml
+   [slack]
+   bot_token = "xoxb-..."
+   test_team_id = "T0123ABCDE"
+   ```
+
+   Leave `api_base` commented out; it overrides the host and nothing else. Leave `admin_token`
+   commented out unless you are doing step 16. If you also want to exercise step 11a, fill in
+   `client_id` and `client_secret` from the app's Basic Information page as well. Keep the file
+   outside the tree so that git cannot stage it: it holds a live bot token and a client secret.
 
    The connector reads none of this. The Slack `EstateClient` does, and it is the only half that
    ever holds a token. If a call fails with `not_authed` or `invalid_auth`, the credential name
-   in the recorded call tells you which block of this file to look at.
+   in the recorded call tells you which key in this file to look at.
 
 9. Run the read-back for `revoke_bot_token` first, before withdrawing anything. This is stage 5
    and it calls `auth.test` with the `bot` credential. Expect a probe state of `still_present`,
@@ -71,7 +88,7 @@ back by hand.
     **This cannot be undone.** The token is dead, the bot user is deactivated, and it is no
     longer a member of either channel.
 
-    11a. Optional, and only if you filled in `[credentials.app_client]` in step 8. Create a
+    11a. Optional, and only if you filled in `client_id` and `client_secret` in step 8. Create a
     second app by repeating steps 3 to 7, and run `uninstall_app` against that one instead of
     revoking its token. Expect success. If it fails with `bad_client_secret`, the client did not
     send the client id and the client secret: that method needs all three values together and the
@@ -100,7 +117,7 @@ back by hand.
     - Re-add the bot to `#switch-test-one` and `#switch-test-two` with `/invite`, one channel at a
       time. Slack does not restore the memberships and keeps no list of what they were. This is
       why step 2 asks you to write the channel names down.
-    - Update the token under `[credentials.bot]` in `slack.settings.toml` with the new one.
+    - Update `bot_token` in `~/.provaneo/switch-connectors.toml` with the new one.
 
     Nothing here is automatic and nothing in this product can do it for you. If that is a surprise,
     read `SLACK-REACH.md` again before you put this in front of a customer.
@@ -110,8 +127,8 @@ back by hand.
 
     a. As an Org Owner, create an app, add the user token scopes `admin.apps:write`,
        `admin.apps:read`, `admin.users:write` and `admin.users:read`, and install it **to the org**,
-       not to a single workspace. Copy the User OAuth Token, which starts `xoxp-`, into the token
-       under `[credentials.admin]`.
+       not to a single workspace. Copy the User OAuth Token, which starts `xoxp-`, into
+       `admin_token` in the `[slack]` section.
     b. Run `restrict_app_install` against the test app's App ID and the test workspace id. Expect
        success.
     c. Run the read-back for `restrict_app_install`, which pages `admin.apps.restricted.list`.
@@ -131,7 +148,7 @@ back by hand.
 
 17. Clean up. Delete the app at Basic Information > Delete App, and delete the workspace at
     Settings & administration > Workspace settings > Delete workspace. Delete the token, client id
-    and client secret you saved in step 6, and delete `slack.settings.toml`.
+    and client secret you saved in step 6, and delete `~/.provaneo/switch-connectors.toml`.
 
 18. If and only if steps 9, 11, 12, 13 and 14 all came out as described, change `status` in
     `crates/switch/src/connectors/slack.rs` from `Status::ComingSoon` to `Status::Available` and
