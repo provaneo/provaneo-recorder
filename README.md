@@ -2,7 +2,9 @@
 
 An audit trail for AI agent actions: a signed, checkable record of what your agent did,
 written as it happens.
-Free and open source, Apache-2.0. No account, no key from us, no network call.
+Free and open source, Apache-2.0. No account and no key from us: recording, checking and
+reading a receipt reach no network at all, and nothing leaves your machine unless you turn
+on shipping or anchoring yourself.
 
 ## Where this fits
 
@@ -48,13 +50,21 @@ server you can point the recorder at, so you can watch the whole thing work with
 touching anything you run. Step 1 says which file it is.
 
 **Taking an agent's access away is a separate command.** Recording says what happened
-and stops nothing. This repository also carries one command that withdraws an agent's
-access across the systems you have connected, in a fixed order, and writes a receipt for
-the revocation itself, naming every step and what each one answered. It reaches the
-systems you gave it credentials for and nothing else, and it reports what each step did
-rather than telling you an agent has been contained. It is in this repository and in no
-published download. [docs/switch.md](docs/switch.md) says what it reaches and what it
-does not, and the last section of that page is the one to read first.
+and stops nothing. This repository also carries the connectors and the executor for a
+command that withdraws an agent's access across the systems you have connected, in a
+fixed order, and writes a receipt for the revocation itself, naming every step and what
+each one answered. It reaches the systems you gave it credentials for and nothing else,
+and it reports what each step did rather than telling you an agent has been contained.
+
+Read this part before you plan around it. **What the repository does not carry is the
+half that compiles and signs a plan.** Every verb that changes anything asks a control
+plane for a signed plan and checks it against a trust root, and the token and the trust
+root arrive with an invitation rather than with the download, so they are not something
+this repository can give you. The verbs are also behind a build flag that is off by
+default, which is why no published archive or package lists them. What you can run from
+the repository alone is `switch systems`, which prints what a build could reach.
+[docs/switch.md](docs/switch.md) says what it reaches and what it does not, and the last
+section of that page is the one to read first.
 
 **Who this is not for.** If you want a program that stops an agent in the middle of a
 call, this is not it: in front of a command it can refuse nothing. If you want proof
@@ -511,13 +521,17 @@ published 0.1.15 binary. [docs/load.md](docs/load.md) has those and their method
 [docs/gateway.md](docs/gateway.md) has the gateway at higher rates and streamed, taken the
 next day against the same binary.
 
-In this repository and in no published download: `switch`, which withdraws an agent's
-access across the systems you have connected and records the revocation. Which systems a
-build can reach, and what has been run against a real account of each kind rather than
-against a stand-in, is in [docs/switch.md](docs/switch.md) and printed by `switch
-systems`; this page does not keep its own copy of that list, because a copy of a status
-is a status that goes stale. A tap cannot carry a switch, because a tap cannot refuse
-anything; the gateway and sidecar shapes can. See [docs/switch.md](docs/switch.md).
+In this repository, behind a build flag that is off by default, and so in no published
+download: `switch`, which withdraws an agent's access across the systems you have
+connected and records the revocation. The repository carries its connectors and its
+executor; compiling and signing a plan is done by a control plane, reached with a token
+and a trust root that come with an invitation, so the download alone does not give you a
+working off switch. Which systems a build can reach, and what has been run against a real
+account of each kind rather than against a stand-in, is printed by `switch systems`;
+neither this page nor [docs/switch.md](docs/switch.md) keeps its own copy of that list,
+because a copy of a status is a status that goes stale. A tap cannot carry a switch,
+because a tap cannot refuse anything; the gateway and sidecar shapes can. See
+[docs/switch.md](docs/switch.md).
 
 What this download does not do, so that nothing above is read as more than it says. It
 records what passes through it: an agent that reaches a tool another way is not recorded,
