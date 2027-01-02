@@ -37,7 +37,7 @@ jobs:
           # is told to download, and the step that runs the published reader against a
           # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.16
+          ref: v0.1.17
           path: provaneo-receipt
 
       # Warns and never fails. A stale pin breaks nothing until the format moves, which
@@ -179,7 +179,7 @@ jobs:
         with:
           # The reader is a path dependency, so cargo cannot resolve the graph without it.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.16
+          ref: v0.1.17
           path: provaneo-receipt
 
       - name: The notices build on Windows, from real metadata
@@ -219,7 +219,7 @@ jobs:
           # is told to download, and the step that runs the published reader against a
           # freshly recorded receipt passed only because the format itself has not changed.
           repository: provaneo/provaneo-receipt
-          ref: v0.1.16
+          ref: v0.1.17
           path: provaneo-receipt
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
