@@ -1631,7 +1631,7 @@ dependencies = [
 
 [[package]]
 name = "recorder"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -1652,7 +1652,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-anchor"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "p256",
@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-core"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
@@ -1680,7 +1680,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-gateway"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "bytes",
  "http-body-util",
@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-policy"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "cedar-policy",
  "receipt-core",
@@ -1707,7 +1707,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-ship"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "recorder-core",
  "serde",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-switch"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "hmac",
@@ -1734,7 +1734,7 @@ dependencies = [
 
 [[package]]
 name = "recorder-telemetry"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "serde_json",
  "ureq",
