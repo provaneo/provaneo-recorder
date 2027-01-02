@@ -4,6 +4,16 @@ One command withdraws an agent's access across the systems you have connected, i
 order, and leaves a signed record of what it did. This page is what an operator needs at
 the moment they reach for it, and what an engineer needs to set it up beforehand.
 
+**What this repository gives you, and what it does not.** It carries the connectors, which
+know how to withdraw access in each system, and the executor, which carries a plan out with
+your own credentials. It does not carry the half that compiles a plan and signs it: that is
+a control plane, and the token and the trust root for one arrive with an invitation rather
+than with the download. Without them `off`, `run`, `show`, `stop` and `follow` have nothing
+to ask and nothing to check a plan against. `switch systems` and `switch config` need
+neither and work anywhere. The verbs are also behind a build flag that is off by default,
+so a release archive or an npm package lists none of them; `cargo build --features switch`
+is what puts them in a binary.
+
 Read the last section first if you are deciding whether to trust this. It says what the
 switch does not reach.
 
