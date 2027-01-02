@@ -79,24 +79,22 @@ provaneo-recorder switch systems
 
 ### Which systems are connectable today
 
-| System | Status |
-| --- | --- |
-| MCP gateway | Available, live-tested |
-| GitHub | Available, live-tested |
-| Okta | Available, live-tested |
-| Slack | Available, live-tested |
-| AWS IAM | Available, live-tested |
+`switch systems` answers this, and it is the only thing that does. There is no table here,
+because a status copied onto a page is a status that goes stale, and this page had one that
+had already drifted: it called all five systems live-tested and left Entra out, while the
+command was reporting Entra as coming soon.
 
-A connector is **available** only once it has been run against a real account of that
-kind. It does not mean every action in it has been seen to work: Slack's five
+What the command's words mean. **Available** means the connector has been run against a
+real account of that kind; a run against a local stand-in does not count, because a
+stand-in proves our code and not the API it stands in for. **Coming soon** means the
+connector can be seen and is in no plan, dry run included.
+
+Available does not mean every action in a connector has been seen to work. Slack's five
 administrative actions need an Enterprise Grid organisation, and AWS's IAM Roles Anywhere
 lever is implemented by nothing we can reach, so those are proved by recorded cases alone.
-Each connector's own page says which of its actions a live run covered. AWS also publishes
-no call that says whether a deny is being applied yet, so no run shows a deny being
-enforced and neither deny declares a read-back.
-
-`switch systems` prints which systems this build can reach. That command is the one
-place that answers it, because a status copied onto a page is a status that goes stale.
+AWS also publishes no call that says whether a deny is being applied yet, so no run shows a
+deny being enforced and neither deny declares a read-back. Each connector's own page says
+which of its actions a live run covered.
 
 ### The gateway's own switch interface
 
