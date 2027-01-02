@@ -122,16 +122,28 @@ enum Command {
         /// address your revocation executor is pointed at, and it must not be reachable
         /// by the agents this gateway forwards for. Unset, this gateway records and
         /// enforces your rules but cannot be switched off from the outside.
-        #[arg(long)]
+        // Behind the `switch` feature, like the `switch` subcommand and for the same
+        // reason: no published download carries a way to switch an agent off. Gated
+        // with arg(skip) rather than cfg, so the field exists in both builds and the
+        // destructure below, GatewayArgs and switch_interface compile unchanged. A
+        // skipped argument is not parsed and not listed in --help, and takes its
+        // Default, which for Option is None, so switch_interface returns Ok(None) and
+        // no interface can start in a default build.
+        #[cfg_attr(not(feature = "switch"), arg(skip))]
+        #[cfg_attr(feature = "switch", arg(long))]
         switch_listen: Option<String>,
         /// A file holding the token the switch interface requires. A file rather than an
         /// argument, so the token is not in the process list.
-        #[arg(long)]
+        // Behind the `switch` feature; see switch_listen above.
+        #[cfg_attr(not(feature = "switch"), arg(skip))]
+        #[cfg_attr(feature = "switch", arg(long))]
         switch_token_file: Option<PathBuf>,
         /// Where the list of switched-off agents is kept. It is written before the
         /// switch answers, so a gateway that restarts comes back still refusing them.
         /// Defaults to `revocations.json` beside the spool.
-        #[arg(long)]
+        // Behind the `switch` feature; see switch_listen above.
+        #[cfg_attr(not(feature = "switch"), arg(skip))]
+        #[cfg_attr(feature = "switch", arg(long))]
         switch_list: Option<PathBuf>,
         /// Print the receipts that would be written and write nothing.
         #[arg(long)]

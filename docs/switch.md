@@ -98,8 +98,15 @@ which of its actions a live run covered.
 
 ### The gateway's own switch interface
 
-The gateway is the system we run ourselves, so it is the one you turn on here. Give it an
-address of its own and a token in a file:
+The gateway is the system we run ourselves, so it is the one you turn on here.
+
+**These three flags need a build with the `switch` feature on, the same one the `switch`
+subcommand needs, and so they are in no published download.** `cargo build --release
+--features switch` produces one. A download from the releases page does not list them
+under `gateway --help` and will refuse them as unknown arguments, which is better found
+here than by typing the command and being told it does not exist.
+
+Give it an address of its own and a token in a file:
 
 ```
 provaneo-recorder gateway --config recorder.toml \
