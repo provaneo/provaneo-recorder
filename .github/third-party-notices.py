@@ -94,7 +94,15 @@ def graph(target=None):
     command = ["cargo", "metadata", "--format-version", "1", "--locked"]
     if target:
         command += ["--filter-platform", target]
-    answer = subprocess.run(command, capture_output=True, text=True, check=True)
+    # UTF-8 explicitly. `text=True` alone decodes with the platform's preferred
+    # encoding, which on Windows is cp1252: byte 0x81 appears in the locked graph,
+    # cp1252 has no character for it, the reader thread dies, stdout arrives as None,
+    # and it surfaces as a TypeError about None rather than as an encoding problem.
+    # That is what killed both Windows legs of the v0.1.17 release, which therefore
+    # published nothing. cargo emits UTF-8 on every platform.
+    answer = subprocess.run(
+        command, capture_output=True, text=True, encoding="utf-8", check=True
+    )
     return json.loads(answer.stdout)
 
 
