@@ -158,6 +158,44 @@ jobs:
           done
           echo "All three flags present with the feature on: the check above discriminates."
 
+  notices-on-windows:
+    # The notices script runs on EVERY release leg, Windows included, and until today it
+    # ran nowhere but the pinned Ubuntu runner. The v0.1.17 release is what found that:
+    # both Windows legs died decoding `cargo metadata` with the platform's default code
+    # page, and because the publish job refuses an incomplete set, that release published
+    # nothing at all. A release is an expensive place to learn this, so the thing the
+    # release does is now the thing CI does: the real script, against real metadata,
+    # filtered to a Windows target, on a Windows machine.
+    #
+    # The selftest is run first and is NOT the point. It feeds the script fixtures and
+    # passed on Ubuntu throughout, which is exactly why it caught nothing.
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: provaneo-recorder
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The reader is a path dependency, so cargo cannot resolve the graph without it.
+          repository: provaneo/provaneo-receipt
+          ref: v0.1.16
+          path: provaneo-receipt
+
+      - name: The notices build on Windows, from real metadata
+        working-directory: provaneo-recorder
+        shell: bash
+        run: |
+          set -euo pipefail
+          python .github/third-party-notices.py --selftest
+          python .github/third-party-notices.py "$RUNNER_TEMP/THIRD-PARTY-NOTICES" \
+            --target x86_64-pc-windows-msvc
+          lines=$(wc -l < "$RUNNER_TEMP/THIRD-PARTY-NOTICES")
+          echo "$lines lines of notices written on Windows"
+          # A file that exists and is empty would pass a bare existence test, and an empty
+          # notices file is the fault this whole step is about.
+          [ "$lines" -gt 50 ] || { echo "that is too few to be the real notices"; exit 1; }
+
   the-record-still-validates:
     # The tests compare receipts as canonical bytes against fixtures in this repository.
     # This job is the other half: a receipt this build produces is checked against the
