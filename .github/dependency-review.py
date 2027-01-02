@@ -128,6 +128,10 @@ def main() -> int:
             ["cargo", "metadata", "--format-version", "1", "--locked"],
             capture_output=True,
             text=True,
+            # UTF-8 explicitly, for the reason given in third-party-notices.py. This
+            # script runs only on the linux-x86_64 leg today, so it has never hit the
+            # fault; it would the day anybody runs it on Windows.
+            encoding="utf-8",
             check=True,
         ).stdout
     )
