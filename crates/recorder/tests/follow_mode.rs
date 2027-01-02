@@ -4,6 +4,11 @@
 //! nobody is at the machine holding the credentials. Everything it must NOT do is in
 //! here: it must not promote, it must not carry out a plan its trust root does not cover,
 //! and it must not treat a refusal about its own key as something to wait through.
+//!
+//! Gated on the `switch` feature, because the verb it drives is. Without the feature the
+//! binary under test has no `switch` subcommand at all, so these would fail for the one
+//! reason that is not a fault. CI runs them with the feature on.
+#![cfg(feature = "switch")]
 
 use std::io::{Read, Write};
 use std::net::TcpListener;

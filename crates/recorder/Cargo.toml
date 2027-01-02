@@ -18,7 +18,7 @@ recorder-ship = { path = "../ship" }
 recorder-anchor = { path = "../anchor" }
 recorder-gateway = { path = "../gateway" }
 recorder-telemetry = { path = "../telemetry" }
-recorder-switch = { path = "../switch" }
+recorder-switch = { path = "../switch", optional = true }
 hyper = { version = "1", default-features = false }
 receipt-core.workspace = true
 serde.workspace = true
@@ -27,3 +27,15 @@ base64.workspace = true
 p256 = { workspace = true, features = ["ecdsa", "pkcs8"] }
 clap = { version = "4", features = ["derive"] }
 getrandom = "0.2"
+
+# The off switch is OFF by default, so that `cargo build --release`, every release
+# archive and every npm package leave the verb out. The repository carries the
+# connectors and the executor; compiling and signing a plan is not something this
+# download does on its own, and README.md says so in those words. A default feature
+# would make that sentence true only until somebody cut a tag without thinking about
+# it, which is exactly how it came to need saying. `cargo build --features switch`
+# turns it on, and the workspace's own tests cover crates/switch either way, because
+# it is a workspace member.
+[features]
+default = []
+switch = ["dep:recorder-switch"]
