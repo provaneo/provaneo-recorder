@@ -1,11 +1,22 @@
 // An MCP client that runs one short session through the recorder: initialise, list the
 // tools, then three calls, one of which the tool refuses and one of which does not exist.
-// Usage: node examples/session.mjs <recorder binary> <config> [--dry-run]
+// Usage: node <path to>/session.mjs <recorder binary> <config> [--dry-run]
+//
+// This is what a reader with no agent of their own runs to see receipts: the echo server
+// beside it is a server and answers nobody until a client speaks to it.
 import { spawn } from "node:child_process";
 import readline from "node:readline";
+import { fileURLToPath } from "node:url";
 
 const [, , binary, config, ...rest] = process.argv;
-const args = ["tap", "--config", config, ...rest, "--", "node", "examples/mcp-echo-server.mjs"];
+
+// Resolved against THIS file, not the working directory. Installed from the package these
+// two files sit wherever `npm root -g` points, and the reader runs from their own folder,
+// so a relative "examples/mcp-echo-server.mjs" found nothing and node exited with
+// MODULE_NOT_FOUND from inside the recorder's child.
+const server = fileURLToPath(new URL("./mcp-echo-server.mjs", import.meta.url));
+
+const args = ["tap", "--config", config, ...rest, "--", "node", server];
 const proxy = spawn(binary, args, { stdio: ["pipe", "pipe", "inherit"] });
 
 const waiting = new Map();
