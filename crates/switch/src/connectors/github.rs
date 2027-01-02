@@ -20,8 +20,8 @@
 //!
 //! What this connector does not claim, anywhere: that an installation token already issued
 //! stops working the moment the installation is suspended. GitHub does not document that
-//! either way. `GITHUB-REACH.md` says so in the words a security buyer needs, and no result
-//! and no reach sentence in this file says otherwise.
+//! either way. `docs/connectors/github.md` says so in plain words, and no result and no reach
+//! sentence in this file says otherwise.
 //!
 //! Two credentials, named per call. A call about an installation is signed with the app's own
 //! key, and `DELETE /installation/token` is authenticated with the very token it revokes. The

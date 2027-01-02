@@ -4,10 +4,10 @@ One page per estate, in plain words: what the switch-off does, what it does not 
 what undoes it, what can be read back afterwards, and the least the runner needs to be
 allowed to do.
 
-FR-S-14 asks for these, and the reason is commercial as much as it is legal. A security
-buyer who reads "revokes everything" stops trusting the rest of the page. A buyer who
-reads the sentence about a token already in flight concludes that somebody has actually
-built it.
+Why each page spends most of its length on what a switch-off does not reach: a page that
+says "revokes everything" cannot be checked against anything, and the first person to read
+a receipt beside it finds out it was not true. A page that says a token already issued
+keeps working until it expires can be checked, and holds up.
 
 Each page's reach sentences are the same sentences the connector declares in code, so a
 page and a receipt cannot drift apart.

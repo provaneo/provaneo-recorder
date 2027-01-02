@@ -99,7 +99,7 @@ back by hand.
     assertion the whole test exists for.
 
 13. Look at `#switch-test-one`. The message from step 10 is still there, unchanged, and the bot
-    is no longer in the member list. That is the gap `SLACK-REACH.md` describes, seen directly:
+    is no longer in the member list. That is the gap [slack.md](slack.md) describes, seen directly:
     access is gone and what was said is not.
 
 14. Run `revoke_bot_token` a second time, unchanged. Expect the step to be reported as **skipped**
@@ -120,7 +120,7 @@ back by hand.
     - Update `bot_token` in `~/.provaneo/switch-connectors.toml` with the new one.
 
     Nothing here is automatic and nothing in this product can do it for you. If that is a surprise,
-    read `SLACK-REACH.md` again before you put this in front of a customer.
+    read [slack.md](slack.md) again: it is the page that says so.
 
 16. Enterprise Grid only, and only on an org you are allowed to change. Skip this entirely on a
     free workspace.
