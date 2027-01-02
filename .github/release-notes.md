@@ -32,7 +32,19 @@ Or `provaneo-recorder read` in place of the last one, for the same receipt in se
 - `provaneo-recorder-<version>-sbom.cdx.json`
 <!-- files:end -->
 
-There is no Mac archive in this release. On a Mac, build from source, which is one command.
+There is no Mac archive in this release. On a Mac, build from source: two clones and a build, because the record format is a path dependency on a sibling checkout.
+
+## What is new in 0.1.17
+
+**You no longer need an agent of your own to get to a real receipt.** The quickstart has always offered a tool server in the download, `examples/mcp-echo-server.mjs`, but a server answers nobody until a client speaks to it, so pointing the recorder at it wrote the configuration receipt and nothing else. The client that drives it is in the same folder and is now named in the steps: `node examples/session.mjs provaneo-recorder recorder.toml`. That runs one short session through the recorder in front of the echo server, initialise, list the tools, then three calls of which the tool refuses one and one names a tool that does not exist, and writes a receipt for each. `verify` and `read` then have something to read back. It also finds the echo server beside itself rather than in the directory you are standing in, so it runs from anywhere, which is what an installed package needs.
+
+**A tap whose tool server exits without saying anything now says so.** It waited, printing nothing, which is what a mistyped server command looked like: the recorder was waiting on a client that had no reason to speak again. It now ends the run and names the command it started, so you can see which half is wrong. Tapping a command that exits at once is still a normal thing to do, to write a configuration receipt and nothing else, so this is a warning beneath the summary and not a failure.
+
+**The connector pages now match what the program reads.** The Slack setup page named a settings file nothing reads, in a shape nothing parses, so every live step printed that it was skipped, which reads like a test that found nothing rather than one that never ran; it now uses the file `PROVANEO_SWITCH_SETTINGS` names, with the keys the code really takes. The GitHub page's copy command named a path that is not in this repository. Both pages, and the Okta and AWS ones, keep credentials outside the working tree, and the ignore rules cover them anyway for anyone who puts them somewhere else.
+
+**On a Mac, build from source.** This download has carried no Mac archive for several releases, and the package refuses to run on a Mac and says why. The pages used to offer the last release that did carry Mac archives as the other route; they no longer do, because it is many releases back and predates behaviour every page here describes in the present tense, so a reader sent there got a program that disagreed with the instructions beside it. Both now send you to the build, which works on either chip, and say that it is two clones and a build rather than one command.
+
+**This download carries no part of the off switch.** Withdrawing an agent's access across connected systems is a separate command, and the gateway's own switch interface is a set of flags on `gateway`; both live in the repository behind a build feature which is off by default, so no archive and no package on this page contains either, and building one that does is a deliberate act. What the repository holds is the connectors and the executor; the half that compiles a plan and signs it is a service reached over the network, with a token and a trust root that do not come with a download. The release build and the tests now check both halves of this rather than leaving it to be remembered.
 
 ## What is new in 0.1.16
 
