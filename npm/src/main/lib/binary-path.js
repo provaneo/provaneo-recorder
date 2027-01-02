@@ -69,9 +69,15 @@ function unsupportedPlatformMessage(key) {
       '',
       `Version ${VERSION} publishes ${built}`,
       '',
-      'On macOS, build it from source. It is one Rust workspace and it compiles with',
-      'a stable toolchain:',
-      `  ${REPO}`,
+      'On macOS, build it from source. The record format lives in its own repository',
+      'and is a path dependency, so both are cloned side by side:',
+      '',
+      '  git clone https://github.com/provaneo/provaneo-receipt',
+      `  git clone ${REPO}`,
+      '  cd provaneo-recorder && cargo build --release',
+      '',
+      'Section 3 of INSTALL.md has it in full:',
+      `  ${REPO}/blob/main/INSTALL.md`,
       '',
     ].join('\n');
   }

@@ -110,7 +110,7 @@ That number is the installation id. It is not the app id and not the client id.
 ## 7. Fill in the settings file
 
 ```
-cp crates/switch/switch-connectors.example.toml ~/.provaneo/switch-connectors.toml
+cp examples/switch-connectors.example.toml ~/.provaneo/switch-connectors.toml
 chmod 600 ~/.provaneo/switch-connectors.toml
 export PROVANEO_SWITCH_SETTINGS=~/.provaneo/switch-connectors.toml
 ```
