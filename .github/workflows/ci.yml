@@ -116,6 +116,48 @@ jobs:
           fi
           echo "No switch subcommand in the default build, as README.md says."
 
+      # The subcommand was only half of it. The gateway's own switch interface is reached
+      # by three flags on `gateway`, and they were not behind the feature at all: a default
+      # build listed --switch-listen, --switch-token-file and --switch-list, so the claim
+      # above was true of the subcommand and false of the product. Anything that can reach
+      # that port with the token switches an agent off, durably across a restart, which is
+      # the capability the free download is said not to carry.
+      #
+      # Checked on the same binary the step above built, so no second compile.
+      - name: The default build's gateway offers no switch
+        working-directory: provaneo-recorder
+        run: |
+          found=$(./target/release/provaneo-recorder gateway --help \
+            | grep -o -- '--switch-[a-z-]*' | sort -u)
+          if [ -n "$found" ]; then
+            echo "The default build's gateway lists switch flags:"
+            echo "$found"
+            echo "No published download is supposed to carry a way to switch an agent off,"
+            echo "and release.yml builds this same default."
+            exit 1
+          fi
+          echo "No --switch- flags on gateway in the default build."
+
+      # The negative control, and the reason the step above is worth anything. A grep that
+      # finds nothing passes whether the flags are gated or the binary is broken, the
+      # subcommand renamed, or `gateway --help` silently emptied. So the same grep is run
+      # against the build that MUST list them, and fails if it does not. This is what the
+      # subcommand check above has never had.
+      - name: ...and the switch build's gateway does offer it
+        working-directory: provaneo-recorder
+        run: |
+          cargo build --release --locked -p recorder --features switch
+          found=$(./target/release/provaneo-recorder gateway --help \
+            | grep -o -- '--switch-[a-z-]*' | sort -u)
+          echo "$found"
+          for flag in --switch-listen --switch-token-file --switch-list; do
+            echo "$found" | grep -qx -- "$flag" || {
+              echo "the switch build's gateway does not list $flag, so the check above"
+              echo "would pass on a binary that had simply stopped offering the interface"
+              exit 1; }
+          done
+          echo "All three flags present with the feature on: the check above discriminates."
+
   the-record-still-validates:
     # The tests compare receipts as canonical bytes against fixtures in this repository.
     # This job is the other half: a receipt this build produces is checked against the
