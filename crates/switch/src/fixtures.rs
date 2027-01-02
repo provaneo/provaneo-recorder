@@ -1,6 +1,6 @@
 //! The shared connector test set, and the client that replays it.
 //!
-//! FR-S-13: every connector passes the same six cases before it is allowed in a plan.
+//! Every connector passes the same six cases before it is allowed in a plan.
 //! The cases are recorded request and response pairs on disk, so a connector is proved
 //! against rate limiting, a permission refusal and a missing target without an account
 //! anywhere and without waiting for an estate to misbehave on its own.

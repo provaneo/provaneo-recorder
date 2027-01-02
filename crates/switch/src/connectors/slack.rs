@@ -3,8 +3,8 @@
 //! Slack is the estate where the gap between withdrawing access and undoing harm is widest, so
 //! this connector is written to keep the two apart in everything it reports. Revoking a bot
 //! token stops the agent acting; it retracts nothing the agent already posted, and Slack offers
-//! no call that puts the bot user and its channel memberships back. `SLACK-REACH.md` says that
-//! in plain words for a buyer, and every `reach` sentence in the declaration below says it again
+//! no call that puts the bot user and its channel memberships back. `docs/connectors/slack.md`
+//! says that in plain words, and every `reach` sentence in the declaration below says it again
 //! at the point where a receipt will quote it.
 //!
 //! Three decisions here are worth stating rather than leaving to be inferred.

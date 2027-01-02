@@ -155,7 +155,7 @@ fn the_declaration_passes_its_own_check() {
         revoke.probe, None,
         "GitHub offers no read-back for a revoked token"
     );
-    // The sentence a buyer reads has to say the narrow thing out loud.
+    // The sentence a reader gets has to say the narrow thing out loud.
     assert!(
         revoke.reach.contains("minted"),
         "the reach sentence names whose tokens it reaches"
