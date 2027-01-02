@@ -16,8 +16,10 @@ provaneo-recorder --version
 ```
 
 Four platform packages carry the binary and no more: Linux on Intel and on Arm, Windows
-on Intel and on Arm. There is no Mac package, which is the same coverage the archives
-have.
+on Intel and on Arm. **There is no Mac package in this release**, which is the same
+coverage the archives have; on a Mac, use section 3 and build from source. Installing
+the package on a Mac succeeds and then tells you the same thing the first time you run
+it, because the binary for that machine was never published.
 
 The examples travel with it, the echo server the README's step 1 points at included. They
 sit inside the installed package rather than beside a binary you unpacked, in the folder
@@ -64,16 +66,18 @@ downloaded from the releases page, checksum-verified and run natively on Windows
 through setup, recording and checking. No app was involved in that run, and this release's
 own archive is built the same way on a machine of the same kind.
 
-**There is no Mac archive in this release.** GitHub gave this organisation an Intel Mac
-when v0.1.4 was built and then refused one twice, so 0.1.16 carries Linux and Windows only
-rather than waiting for a machine nobody will promise. On a Mac, either build from source
-as in section 3, which takes one command and works on both chips, or take the last release
-that did carry Mac archives,
-[v0.1.4](https://github.com/provaneo/provaneo-recorder/releases/tag/v0.1.4). Neither Mac
-archive there is notarised, so the first run needs one step: `xattr -d
-com.apple.quarantine ./provaneo-recorder`, or right-click and Open once. Its Apple-chip
-archive was cross-built on an Intel Mac and nobody has run it; its Intel archive was run by
-the workflow that built it.
+**There is no Mac archive in this release, and no Mac package either.** GitHub gave this
+organisation an Intel Mac when v0.1.4 was built and then refused one twice, so 0.1.16
+carries Linux and Windows only rather than waiting for a machine nobody will promise. On a
+Mac, build from source as in section 3. It works on both chips.
+
+This page used to offer v0.1.4, the last release that carried Mac archives, as the other
+route. It no longer does, and the reason is worth stating rather than hiding: v0.1.4 is
+twelve releases back and predates behaviour every page here describes in the present
+tense, so a reader sent there gets a program that disagrees with the instructions beside
+it. Its Apple-chip archive was also cross-built on an Intel Mac and nobody ever ran it.
+The package says the same thing when it cannot find a binary for a Mac, and this page
+agreeing with it is the point.
 
 **What we have run, and what we have not.** Every archive in this release is built on a
 machine of its own kind, and the release workflow runs that binary before packaging it: it
@@ -109,8 +113,8 @@ about rebuilding it.
 
 ## 3. From source
 
-Fine anywhere, and the surest route on an Apple-chip Mac until somebody has run the
-cross-built archive. It takes a Rust toolchain and about two minutes.
+Fine anywhere, and the only route on a Mac of either kind. It takes a Rust toolchain and
+about two minutes.
 
 The record's shape lives in its own repository and is a path dependency, so clone both
 side by side:

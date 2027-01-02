@@ -124,6 +124,10 @@ while read -r name digest; do
   sed -i "s/$key/$digest/" "$main/README.md"
 done <<<"$(printf "%b" "$readme_table")"
 
+# The examples travel with the package, minus the four shell scripts that do not. Each of
+# those defaults to ../../target/{debug,release}/provaneo-recorder and tells the reader to
+# run cargo, neither of which a package user has; they are for somebody working in a clone.
+# The .mjs examples, the echo server and session.mjs among them, need none of that.
 cat > "$main/package.json" <<JSON
 {
   "name": "provaneo-recorder",
@@ -157,6 +161,8 @@ cat > "$main/package.json" <<JSON
     "lib/",
     "docs/",
     "examples/",
+    "!examples/**/run-demo.sh",
+    "!examples/**/measure.sh",
     "LICENSE",
     "NOTICE"
   ],

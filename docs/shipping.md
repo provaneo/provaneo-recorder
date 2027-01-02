@@ -71,11 +71,6 @@ token_endpoint = "https://receipts.provaneo.com/v1/token"
 token_file = "/etc/provaneo/ingest.token"
 ```
 
-<!-- These two addresses are published in one other place, as the ship block on
-     provaneo.com/start/ and as the ship field of provaneo.com/recorder/install.json.
-     If the collector ever moves, this copy is the one that goes stale quietly, because
-     it ships inside an archive a reader may have downloaded months earlier. -->
-
 The credential for `token_file` is issued in the console. It is shown once, it looks
 like `prvk1.<identifier>.<secret>`, and it belongs in a file of its own that only the
 user the recorder runs as can read. It submits receipts for one account and does

@@ -239,12 +239,11 @@ Linux and Windows, on Intel and on Arm, and the package covers the same four mac
 no more. The package wants Node 18.17.0 or newer; the archive needs nothing installed at
 all. The two routes are checked in two different ways: our published checksums and our
 sigstore signature cover the release archives, not the package. **There is no Mac archive
-in this release.** On a Mac, either build from
-source as in [INSTALL.md](INSTALL.md), which takes one command and works on both chips, or
-take the last release that did carry Mac archives,
-[v0.1.4](https://github.com/provaneo/provaneo-recorder/releases/tag/v0.1.4). Neither Mac
-archive there is notarised, so the first run needs one step: `xattr -d
-com.apple.quarantine ./provaneo-recorder`, or right-click and Open once. On Windows the
+in this release, and no Mac package either.** On a Mac, build from source as in section 3
+of [INSTALL.md](INSTALL.md): two clones, because the record format is a path dependency on
+a sibling clone, then one build. It works on both chips. Older releases carrying Mac
+archives are not the route: they are many releases back and predate behaviour these pages
+describe in the present tense. On Windows the
 archive is not code signed, so double-clicking it shows an unknown publisher warning;
 running it from a terminal does not. [INSTALL.md](INSTALL.md) has every route in full,
 including from source and a container image, what was run on which distribution, the
