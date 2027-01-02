@@ -44,9 +44,10 @@ use crate::step::{Detail, Outcome, ProbeOutcome, ProbeState, Reason, StepRequest
 use serde_json::{json, Map, Value};
 
 /// The names this connector gives the estate's credentials. The client is handed one of these
-/// on every call and looks it up in the customer's own settings file, where they are the keys
-/// under `[credentials]` in `slack.settings.toml.template`. A drift between the two is a
-/// customer filling in a field nothing reads.
+/// on every call and looks it up in the operator's own settings file, where they are the keys
+/// under `[slack]` in `examples/switch-connectors.example.toml`, read through
+/// `PROVANEO_SWITCH_SETTINGS`. A drift between the two is somebody filling in a field nothing
+/// reads.
 pub mod credential {
     /// The agent app's own bot token. Revoking it and testing it need no scope at all.
     pub const BOT: &str = "bot";
