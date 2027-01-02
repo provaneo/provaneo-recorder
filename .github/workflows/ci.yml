@@ -86,9 +86,35 @@ jobs:
         working-directory: provaneo-recorder
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      # Both shapes, because the off switch is behind a feature that is off by default.
+      # The default pass is the one that matches what a release archive and an npm
+      # package carry; the feature pass keeps the gated code and its tests from rotting
+      # unnoticed, which is the usual price of a feature nobody builds.
+      - name: Lint with the off switch built in
+        working-directory: provaneo-recorder
+        run: cargo clippy --all-targets --locked --features switch -- -D warnings
+
       - name: Tests
         working-directory: provaneo-recorder
         run: cargo test --locked
+
+      - name: Tests with the off switch built in
+        working-directory: provaneo-recorder
+        run: cargo test --locked --features switch
+
+      # The claim in README.md is that no published download carries the off switch.
+      # That is a property of the default build, so it is checked here rather than
+      # trusted to whoever cuts the tag.
+      - name: The default build carries no off switch
+        working-directory: provaneo-recorder
+        run: |
+          cargo build --release --locked -p recorder
+          if ./target/release/provaneo-recorder --help | grep -qw switch; then
+            echo "The default build lists a switch subcommand. README.md says no published"
+            echo "download carries one, and release.yml builds this same default."
+            exit 1
+          fi
+          echo "No switch subcommand in the default build, as README.md says."
 
   the-record-still-validates:
     # The tests compare receipts as canonical bytes against fixtures in this repository.

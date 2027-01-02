@@ -5,6 +5,7 @@
 //! through unchanged, and writes down what it saw. If the recorder dies, the traffic
 //! does not: the proxy is a copy, not a decision.
 
+#[cfg(feature = "switch")]
 mod switch;
 
 use clap::{Parser, Subcommand};
@@ -144,6 +145,13 @@ enum Command {
     /// Needs a `[switch]` section in your configuration: the control plane, the trust
     /// root a plan is checked against, and one estate per connected system with the
     /// credential that system needs. Those credentials stay on this machine.
+    ///
+    /// BEHIND A FEATURE THAT IS OFF BY DEFAULT, so that a plain `cargo build --release`
+    /// and every published archive and package leave this verb out. Compiling a plan is
+    /// not something this download can do on its own, and the README says so; a build
+    /// flag is the only way to keep that sentence true without remembering to at tag
+    /// time. Turn it on with `--features switch`.
+    #[cfg(feature = "switch")]
     Switch {
         #[command(subcommand)]
         what: SwitchCommand,
@@ -541,6 +549,7 @@ fn run() -> Result<(), String> {
             capture,
             dry_run,
         } => replay(Config::load(&config)?, &capture, dry_run),
+        #[cfg(feature = "switch")]
         Command::Switch { what } => {
             if let SwitchCommand::Systems { json } = what {
                 return switch::systems(json);
@@ -2706,6 +2715,7 @@ fn switch_interface(
 
 /// The five things an operator does with the switch. Separate verbs rather than flags,
 /// because `--execute` on a preview is one keystroke away from the thing it prevents.
+#[cfg(feature = "switch")]
 #[derive(Subcommand)]
 enum SwitchCommand {
     /// Show what switching this agent off would do, and run nothing.
